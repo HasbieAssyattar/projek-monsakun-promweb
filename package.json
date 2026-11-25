@@ -1,0 +1,7 @@
+{
+  "name": "projek-monsakun-promweb",
+  "private": true,
+  "scripts": {
+    "dev": "node dev.mjs"
+  }
+}
