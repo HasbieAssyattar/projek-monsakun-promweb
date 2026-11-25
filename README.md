@@ -221,4 +221,4 @@ monsakun-web/
 1. **Jenjang Kelas:** Soal ditujukan untuk kelas berapa (misal: kelas 1, 2, atau 3 SD)?
 2. **Jenis Operasi Hitung:** Penjumlahan & pengurangan saja, atau termasuk perkalian & pembagian?
 3. **Daftar Paket Soal:** Target persamaan, 3 kalimat inti, dan daftar kalimat pengecoh (*dummy*).
-4. **Aturan Kombinasi:** Apakah urutan kartu harus selalu kaku (Slot 1 -> 2 -> 3) atau ada variasi urutan lain yang tetap dianggap benar?
+4. **Aturan Kombinasi:** Apakah urutan kartu harus selalu kaku (Slot 1 -> 2 -> 3) atau ada variasi urutan lain yang tetap dianggap benar?.
