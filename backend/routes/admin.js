@@ -472,9 +472,10 @@ router.post('/levels', requireAuth, requireRole('teacher', 'admin'), async (req,
     await conn.beginTransaction();
 
     if (parsedClassId !== null) {
-      const [clsRows] = await conn.query('SELECT id, teacher_id FROM classes WHERE id = ?', [
-        parsedClassId,
-      ]);
+      const [clsRows] = await conn.query(
+        'SELECT id, teacher_id FROM classes WHERE id = ? FOR UPDATE',
+        [parsedClassId]
+      );
       if (clsRows.length === 0) {
         await conn.rollback();
         return res.status(404).json({ message: 'Kelas tujuan tidak ditemukan.' });
@@ -559,7 +560,7 @@ router.post(
     const conn = await pool.getConnection();
     try {
       await conn.beginTransaction();
-      const [lvlRows] = await conn.query('SELECT * FROM levels WHERE id = ?', [id]);
+      const [lvlRows] = await conn.query('SELECT * FROM levels WHERE id = ? FOR UPDATE', [id]);
       if (lvlRows.length === 0) {
         await conn.rollback();
         return res.status(404).json({ message: 'Level tidak ditemukan.' });

@@ -61,6 +61,75 @@ async function syncLevelProgress(userId, levelId) {
   return { levelCompleted, completedQuestions, totalQuestions };
 }
 
+function evaluateStorySlots([slot1, slot2, slot3], targetEquation) {
+  if (slot1.card_role !== 'INITIAL') {
+    return {
+      isCorrect: false,
+      errorType: 'SYNTAX',
+      feedback: 'Slot 1 salah: Mulailah cerita dengan kalimat yang menjelaskan keadaan awal.',
+    };
+  }
+  if (slot2.card_role !== 'CHANGE') {
+    return {
+      isCorrect: false,
+      errorType: 'SYNTAX',
+      feedback: 'Slot 2 salah: Bagian tengah harus berisi kejadian perubahan (bertambah/berkurang).',
+    };
+  }
+  if (slot3.card_role !== 'QUESTION') {
+    return {
+      isCorrect: false,
+      errorType: 'SYNTAX',
+      feedback: 'Slot 3 salah: Akhiri soal cerita dengan kalimat pertanyaan.',
+    };
+  }
+
+  if (slot1.object_name !== slot2.object_name || slot2.object_name !== slot3.object_name) {
+    return {
+      isCorrect: false,
+      errorType: 'OBJECT',
+      feedback: `Objek cerita tidak konsisten! Kamu mencampur "${slot1.object_name}" dengan "${slot2.object_name}".`,
+    };
+  }
+
+  const { first: expectedFirst, second: expectedSecond, op: expectedOp } =
+    parseEquation(targetEquation);
+  if (expectedOp && slot2.operation_type && slot2.operation_type !== expectedOp) {
+    const expectedText = expectedOp === 'ADD' ? 'penjumlahan (+)' : 'pengurangan (-)';
+    return {
+      isCorrect: false,
+      errorType: 'OPERATION',
+      feedback: `Jenis kejadian di Slot 2 belum sesuai! Rumus ${targetEquation} membutuhkan kejadian ${expectedText}.`,
+    };
+  }
+
+  if (
+    expectedFirst !== expectedSecond &&
+    slot1.quantity === expectedSecond &&
+    slot2.quantity === expectedFirst
+  ) {
+    return {
+      isCorrect: false,
+      errorType: 'NUMBER_ORDER',
+      feedback: `Urutan angka terbalik! Sesuai rumus ${targetEquation}, keadaan awal harus berjumlah ${expectedFirst}.`,
+    };
+  }
+
+  if (slot1.quantity !== expectedFirst || slot2.quantity !== expectedSecond) {
+    return {
+      isCorrect: false,
+      errorType: 'NUMBER_VALUE',
+      feedback: `Angka pada kartu belum sesuai dengan rumus target (${targetEquation}).`,
+    };
+  }
+
+  return {
+    isCorrect: true,
+    errorType: null,
+    feedback: `Tepat sekali! Susunan soal ceritamu sudah logis dan sesuai dengan rumus ${targetEquation}.`,
+  };
+}
+
 router.get('/', requireAuth, async (req, res) => {
   const actor = req.actor;
   try {
@@ -257,76 +326,10 @@ router.post('/:id/check', requireAuth, async (req, res) => {
       await syncLevelProgress(actor.id, id);
     };
 
-    if (slot1.card_role !== 'INITIAL') {
-      await recordFailedAttempt('SYNTAX');
-      return res.json({
-        isCorrect: false,
-        errorType: 'SYNTAX',
-        feedback: 'Slot 1 salah: Mulailah cerita dengan kalimat yang menjelaskan keadaan awal.',
-      });
-    }
-    if (slot2.card_role !== 'CHANGE') {
-      await recordFailedAttempt('SYNTAX');
-      return res.json({
-        isCorrect: false,
-        errorType: 'SYNTAX',
-        feedback: 'Slot 2 salah: Bagian tengah harus berisi kejadian perubahan (bertambah/berkurang).',
-      });
-    }
-    if (slot3.card_role !== 'QUESTION') {
-      await recordFailedAttempt('SYNTAX');
-      return res.json({
-        isCorrect: false,
-        errorType: 'SYNTAX',
-        feedback: 'Slot 3 salah: Akhiri soal cerita dengan kalimat pertanyaan.',
-      });
-    }
-
-    if (
-      slot1.object_name !== slot2.object_name ||
-      slot2.object_name !== slot3.object_name
-    ) {
-      await recordFailedAttempt('OBJECT');
-      return res.json({
-        isCorrect: false,
-        errorType: 'OBJECT',
-        feedback: `Objek cerita tidak konsisten! Kamu mencampur "${slot1.object_name}" dengan "${slot2.object_name}".`,
-      });
-    }
-
-    const { first: expectedFirst, second: expectedSecond, op: expectedOp } = parseEquation(
-      question.target_equation
-    );
-    if (expectedOp && slot2.operation_type && slot2.operation_type !== expectedOp) {
-      await recordFailedAttempt('OPERATION');
-      const expectedText = expectedOp === 'ADD' ? 'penjumlahan (+)' : 'pengurangan (-)';
-      return res.json({
-        isCorrect: false,
-        errorType: 'OPERATION',
-        feedback: `Jenis kejadian di Slot 2 belum sesuai! Rumus ${question.target_equation} membutuhkan kejadian ${expectedText}.`,
-      });
-    }
-
-    if (
-      expectedFirst !== expectedSecond &&
-      slot1.quantity === expectedSecond &&
-      slot2.quantity === expectedFirst
-    ) {
-      await recordFailedAttempt('NUMBER_ORDER');
-      return res.json({
-        isCorrect: false,
-        errorType: 'NUMBER_ORDER',
-        feedback: `Urutan angka terbalik! Sesuai rumus ${question.target_equation}, keadaan awal harus berjumlah ${expectedFirst}.`,
-      });
-    }
-
-    if (slot1.quantity !== expectedFirst || slot2.quantity !== expectedSecond) {
-      await recordFailedAttempt('NUMBER_VALUE');
-      return res.json({
-        isCorrect: false,
-        errorType: 'NUMBER_VALUE',
-        feedback: `Angka pada kartu belum sesuai dengan rumus target (${question.target_equation}).`,
-      });
+    const evaluation = evaluateStorySlots([slot1, slot2, slot3], question.target_equation);
+    if (!evaluation.isCorrect) {
+      await recordFailedAttempt(evaluation.errorType);
+      return res.json(evaluation);
     }
 
     await pool.query(
@@ -346,7 +349,7 @@ router.post('/:id/check', requireAuth, async (req, res) => {
 
     return res.json({
       isCorrect: true,
-      feedback: `Tepat sekali! Susunan soal ceritamu sudah logis dan sesuai dengan rumus ${question.target_equation}.`,
+      feedback: evaluation.feedback,
       ...progressSummary,
     });
   } catch (err) {
@@ -355,5 +358,6 @@ router.post('/:id/check', requireAuth, async (req, res) => {
 });
 
 router.parseEquation = parseEquation;
+router.evaluateStorySlots = evaluateStorySlots;
 
 module.exports = router;

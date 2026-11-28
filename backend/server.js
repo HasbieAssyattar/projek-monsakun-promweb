@@ -9,7 +9,18 @@ const classRoutes = require('./routes/classes');
 const adminRoutes = require('./routes/admin');
 
 const app = express();
-app.use(cors());
+const allowedOrigins = (process.env.CORS_ORIGIN || 'http://localhost:5173')
+  .split(',')
+  .map((s) => s.trim())
+  .filter(Boolean);
+app.use(
+  cors({
+    origin: (origin, cb) => {
+      if (!origin || allowedOrigins.includes(origin)) return cb(null, true);
+      return cb(new Error('Origin tidak diizinkan oleh CORS'));
+    },
+  })
+);
 app.use(express.json());
 
 app.use('/api', authRoutes);

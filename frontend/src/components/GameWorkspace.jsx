@@ -16,6 +16,7 @@ export default function GameWorkspace({
   level,
   initialQuestions,
   authHeaders,
+  onUnauthorized,
   onBackToLevels,
   onOpenStaffPanel,
   onQuestionCompleted,
@@ -441,19 +442,30 @@ export default function GameWorkspace({
   const handleCheckAnswer = async () => {
     if (!level || !currentQuestion) return;
     const slotCardIds = slots.map((s) => (s ? s.id : null));
-    const res = await fetch(`${apiUrl}/levels/${level.id}/check`, {
-      method: 'POST',
-      headers: authHeaders({ 'Content-Type': 'application/json' }),
-      body: JSON.stringify({ questionId: currentQuestion.id, slotCardIds }),
-    });
-    const data = await res.json();
-    setFeedback(data);
+    try {
+      const res = await fetch(`${apiUrl}/levels/${level.id}/check`, {
+        method: 'POST',
+        headers: authHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ questionId: currentQuestion.id, slotCardIds }),
+      });
+      if (res.status === 401) {
+        onUnauthorized();
+        return;
+      }
+      const data = await res.json();
+      setFeedback(data);
 
-    if (data.isCorrect) {
-      setLevelQuestions((prev) =>
-        prev.map((q, i) => (i === currentQuestionIdx ? { ...q, isCompleted: true } : q))
-      );
-      onQuestionCompleted();
+      if (data.isCorrect) {
+        setLevelQuestions((prev) =>
+          prev.map((q, i) => (i === currentQuestionIdx ? { ...q, isCompleted: true } : q))
+        );
+        onQuestionCompleted();
+      }
+    } catch {
+      setFeedback({
+        isCorrect: false,
+        feedback: 'Gagal terhubung ke server API. Coba periksa kembali beberapa saat lagi.',
+      });
     }
   };
 

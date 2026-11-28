@@ -44,9 +44,17 @@
 ```text
 projek-monsakun-promweb/
 ├── backend/
+│   ├── routes/
+│   │   ├── admin.js             # Dashboard, analitik, CSV, CRUD soal & user
+│   │   ├── auth.js              # Login & registrasi siswa (rate-limited)
+│   │   ├── classes.js           # Kelas, kode gabung, & anggota
+│   │   └── levels.js            # Daftar level & validasi 4 tahap MONSAKUN
 │   ├── .env.example             # Template konfigurasi environment backend
+│   ├── auth.js                  # HS256 JWT, scrypt hash, requireAuth/requireRole
+│   ├── db.js                    # Pool MySQL, ensureSchema, deleteLevelsByIds
 │   ├── package.json
-│   └── server.js                # Express API, JWT auth, validasi Monsakun, & analitik
+│   ├── server.js                # Entrypoint Express + CORS
+│   └── test.js                  # Unit test (node:test)
 ├── database/
 │   └── db_monsakun.sql          # Dump MySQL (skema + Level 1 & 2 + akun default)
 ├── frontend/

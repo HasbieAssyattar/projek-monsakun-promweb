@@ -4,7 +4,29 @@ const { signToken, hashPassword, verifyPassword } = require('../auth');
 
 const router = express.Router();
 
-router.post('/login', async (req, res) => {
+// shortcut: in-memory per-IP rate limit, move to Redis if running multiple Node instances
+const AUTH_WINDOW_MS = 60 * 1000;
+const AUTH_MAX_REQUESTS = 20;
+const authAttemptsByIp = new Map();
+
+function authRateLimit(req, res, next) {
+  const ip = req.ip || req.socket?.remoteAddress || 'unknown';
+  const now = Date.now();
+  const entry = authAttemptsByIp.get(ip);
+  if (!entry || now - entry.windowStart >= AUTH_WINDOW_MS) {
+    authAttemptsByIp.set(ip, { windowStart: now, count: 1 });
+    return next();
+  }
+  if (entry.count >= AUTH_MAX_REQUESTS) {
+    return res
+      .status(429)
+      .json({ message: 'Terlalu banyak percobaan. Tunggu 1 menit lalu coba lagi.' });
+  }
+  entry.count += 1;
+  return next();
+}
+
+router.post('/login', authRateLimit, async (req, res) => {
   const { username, password } = req.body;
   try {
     const [rows] = await pool.query(
@@ -37,7 +59,7 @@ router.post('/login', async (req, res) => {
   }
 });
 
-router.post('/register', async (req, res) => {
+router.post('/register', authRateLimit, async (req, res) => {
   const cleanUsername = String(req.body.username || '').trim();
   const cleanPassword = String(req.body.password || '').trim();
 

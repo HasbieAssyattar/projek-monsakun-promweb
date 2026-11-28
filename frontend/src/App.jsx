@@ -61,7 +61,7 @@ export default function App() {
     setView('login');
   }, []);
 
-  const fetchLevels = useCallback(
+  const loadStudentData = useCallback(
     async (roleOverride = null, tokenOverride = null) => {
       const activeRole = roleOverride ?? user?.role;
       const headers = authHeaders({}, tokenOverride);
@@ -70,26 +70,49 @@ export default function App() {
         requests.push(fetch(`${API_URL}/student/classes`, { headers }));
       }
       const responses = await Promise.all(requests);
-      if (responses[0].status === 401) {
+      if (responses[0].status === 401) return { unauthorized: true };
+      const lvlData = await responses[0].json();
+      const clsData = responses[1]?.ok ? await responses[1].json() : [];
+      return {
+        unauthorized: false,
+        levels: Array.isArray(lvlData) ? lvlData : [],
+        classes: Array.isArray(clsData) ? clsData : [],
+      };
+    },
+    [user?.role, authHeaders]
+  );
+
+  const fetchLevels = useCallback(
+    async (roleOverride = null, tokenOverride = null) => {
+      const result = await loadStudentData(roleOverride, tokenOverride);
+      if (result.unauthorized) {
         clearSession('Sesi berakhir. Silakan login kembali.');
         return;
       }
-      const lvlData = await responses[0].json();
-      if (Array.isArray(lvlData)) setLevels(lvlData);
-      if (responses[1]?.ok) {
-        const clsData = await responses[1].json();
-        if (Array.isArray(clsData)) setStudentClasses(clsData);
-      } else {
-        setStudentClasses([]);
-      }
+      setLevels(result.levels);
+      setStudentClasses(result.classes);
     },
-    [user?.role, authHeaders, clearSession]
+    [loadStudentData, clearSession]
   );
 
   useEffect(() => {
     if (!user?.id || !token || isStaffRole(user.role)) return;
-    fetchLevels(user.role, token).catch(() => {});
-  }, [user?.id, user?.role, token, fetchLevels]);
+    let cancelled = false;
+    loadStudentData(user.role, token)
+      .then((result) => {
+        if (cancelled) return;
+        if (result.unauthorized) {
+          clearSession('Sesi berakhir. Silakan login kembali.');
+          return;
+        }
+        setLevels(result.levels);
+        setStudentClasses(result.classes);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.id, user?.role, token, loadStudentData, clearSession]);
 
   const handleAuthSuccess = async (nextToken, nextUser) => {
     setSessionError('');
@@ -155,6 +178,7 @@ export default function App() {
         level={activeGame.level}
         initialQuestions={activeGame.questions}
         authHeaders={authHeaders}
+        onUnauthorized={() => clearSession('Sesi berakhir. Silakan login kembali.')}
         onBackToLevels={() => setView('levels')}
         onOpenStaffPanel={() => setView('admin')}
         onQuestionCompleted={() => fetchLevels()}

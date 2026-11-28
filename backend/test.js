@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { signToken, verifyToken, hashPassword, verifyPassword } = require('./auth');
-const { parseEquation } = require('./routes/levels');
+const { parseEquation, evaluateStorySlots } = require('./routes/levels');
 const { validateAndNormalizeCards } = require('./routes/admin');
 
 test('JWT signToken and verifyToken accept valid token and reject tampering', () => {
@@ -48,4 +48,22 @@ test('validateAndNormalizeCards checks required roles and operation_type', () =>
     { sentence_text: 'C', card_role: 'CHANGE', object_name: 'apel', quantity: 3 },
   ]);
   assert.ok(missingQuestion.error);
+});
+
+test('evaluateStorySlots checks syntax, object, operation, order, and value', () => {
+  const init9 = { card_role: 'INITIAL', object_name: 'apel', quantity: 9, operation_type: null };
+  const sub4 = { card_role: 'CHANGE', object_name: 'apel', quantity: 4, operation_type: 'SUB' };
+  const add4 = { card_role: 'CHANGE', object_name: 'apel', quantity: 4, operation_type: 'ADD' };
+  const sub4Jeruk = { card_role: 'CHANGE', object_name: 'jeruk', quantity: 4, operation_type: 'SUB' };
+  const init4 = { card_role: 'INITIAL', object_name: 'apel', quantity: 4, operation_type: null };
+  const sub9 = { card_role: 'CHANGE', object_name: 'apel', quantity: 9, operation_type: 'SUB' };
+  const sub2 = { card_role: 'CHANGE', object_name: 'apel', quantity: 2, operation_type: 'SUB' };
+  const qApel = { card_role: 'QUESTION', object_name: 'apel', quantity: null, operation_type: null };
+
+  assert.equal(evaluateStorySlots([init9, sub4, qApel], '9 - 4 = 5').isCorrect, true);
+  assert.equal(evaluateStorySlots([sub4, init9, qApel], '9 - 4 = 5').errorType, 'SYNTAX');
+  assert.equal(evaluateStorySlots([init9, sub4Jeruk, qApel], '9 - 4 = 5').errorType, 'OBJECT');
+  assert.equal(evaluateStorySlots([init9, add4, qApel], '9 - 4 = 5').errorType, 'OPERATION');
+  assert.equal(evaluateStorySlots([init4, sub9, qApel], '9 - 4 = 5').errorType, 'NUMBER_ORDER');
+  assert.equal(evaluateStorySlots([init9, sub2, qApel], '9 - 4 = 5').errorType, 'NUMBER_VALUE');
 });
