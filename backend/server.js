@@ -13,6 +13,14 @@ const JOIN_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const AUTH_SECRET = process.env.AUTH_SECRET || 'monsakun-local-dev-secret';
 const TOKEN_TTL_SECONDS = 60 * 60 * 24; // 24 jam
 
+const ERROR_TYPE_LABELS = {
+  SYNTAX: 'Struktur Kalimat (Urutan Slot)',
+  OBJECT: 'Objek Cerita Tidak Konsisten',
+  OPERATION: 'Jenis Operasi (+ / -) Tidak Sesuai',
+  NUMBER_ORDER: 'Urutan Angka Terbalik',
+  NUMBER_VALUE: 'Angka Tidak Sesuai Rumus',
+};
+
 // Koneksi Pool ke MySQL Laragon
 const pool = mysql.createPool({
   host: process.env.DB_HOST,
@@ -91,7 +99,6 @@ function verifyPassword(plain, stored) {
     if (derived.length !== storedBuf.length) return { valid: false, needsUpgrade: false };
     return { valid: crypto.timingSafeEqual(derived, storedBuf), needsUpgrade: false };
   }
-  // Kompatibilitas password plaintext lama -> otomatis upgrade ke scrypt saat login
   const a = Buffer.from(String(plain), 'utf8');
   const b = Buffer.from(stored, 'utf8');
   const valid = a.length === b.length && crypto.timingSafeEqual(a, b);
@@ -107,7 +114,17 @@ function generateJoinCode(length = 6) {
   return out;
 }
 
-// Pastikan skema role teacher, hash password, & tabel kelas tersedia saat MySQL aktif
+function parseEquation(equation) {
+  const match = String(equation || '').match(/(\d+)\s*([+\-x×*÷/])\s*(\d+)/);
+  if (!match) return { first: 3, second: 4, op: 'ADD' };
+  const symbol = match[2];
+  let op = null;
+  if (symbol === '+') op = 'ADD';
+  else if (symbol === '-') op = 'SUB';
+  return { first: Number(match[1]), second: Number(match[3]), op };
+}
+
+// Pastikan skema lengkap tersedia saat MySQL aktif
 async function ensureSchema() {
   try {
     await pool.query('ALTER TABLE users MODIFY COLUMN password VARCHAR(255) NOT NULL');
@@ -124,6 +141,20 @@ async function ensureSchema() {
       await pool.query('ALTER TABLE levels ADD COLUMN class_id INT NULL AFTER created_by');
       await pool.query('ALTER TABLE levels ADD INDEX idx_levels_class_id (class_id)');
     }
+    const [opCol] = await pool.query("SHOW COLUMNS FROM cards LIKE 'operation_type'");
+    if (opCol.length === 0) {
+      await pool.query(
+        "ALTER TABLE cards ADD COLUMN operation_type ENUM('ADD', 'SUB') NULL AFTER quantity"
+      );
+      // Kartu CHANGE lama pada Level 1 penjumlahan diset ADD secara default
+      await pool.query(
+        `UPDATE cards c
+         JOIN questions q ON q.id = c.question_id
+         SET c.operation_type = IF(q.target_equation LIKE '%-%', 'SUB', 'ADD')
+         WHERE c.card_role = 'CHANGE' AND c.operation_type IS NULL`
+      );
+    }
+
     await pool.query(`
       CREATE TABLE IF NOT EXISTS classes (
         id INT AUTO_INCREMENT PRIMARY KEY,
@@ -142,6 +173,19 @@ async function ensureSchema() {
         joined_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         UNIQUE KEY uq_class_student (class_id, student_id),
         INDEX idx_cm_student (student_id)
+      )
+    `);
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS attempt_logs (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        user_id INT NOT NULL,
+        level_id INT NOT NULL,
+        question_id INT NOT NULL,
+        is_correct TINYINT(1) NOT NULL DEFAULT 0,
+        error_type ENUM('SYNTAX', 'OBJECT', 'OPERATION', 'NUMBER_ORDER', 'NUMBER_VALUE') NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        INDEX idx_logs_user_level (user_id, level_id),
+        INDEX idx_logs_error (error_type)
       )
     `);
 
@@ -167,7 +211,6 @@ async function ensureSchema() {
       );
     }
 
-    // Migrasi password plaintext yang tersisa di tabel users ke scrypt
     const [plainUsers] = await pool.query(
       "SELECT id, password FROM users WHERE password NOT LIKE 'scrypt$%'"
     );
@@ -221,7 +264,6 @@ async function canAccessLevel(actor, level) {
   if (!actor || !level) return false;
   if (actor.role === 'admin') return true;
   if (actor.role === 'teacher') return level.created_by === actor.id;
-  // student: boleh akses soal utama (class_id IS NULL) atau soal kelas yang diikuti
   if (level.class_id === null || level.class_id === undefined) return true;
   const [rows] = await pool.query(
     'SELECT 1 FROM class_members WHERE class_id = ? AND student_id = ? LIMIT 1',
@@ -232,19 +274,25 @@ async function canAccessLevel(actor, level) {
 
 function validateAndNormalizeCards(cards) {
   const validRoles = new Set(['INITIAL', 'CHANGE', 'QUESTION']);
+  const validOps = new Set(['ADD', 'SUB']);
   if (!Array.isArray(cards) || cards.length < 3) {
     return { error: 'Minimal harus ada 3 kartu kalimat.' };
   }
 
-  const normalized = cards.map((c) => ({
-    sentence_text: String(c.sentence_text || '').trim(),
-    card_role: String(c.card_role || '').trim(),
-    object_name: String(c.object_name || '').trim().toLowerCase(),
-    quantity:
-      c.quantity === '' || c.quantity === null || c.quantity === undefined
-        ? null
-        : Number(c.quantity),
-  }));
+  const normalized = cards.map((c) => {
+    const role = String(c.card_role || '').trim();
+    const rawOp = c.operation_type ? String(c.operation_type).trim().toUpperCase() : null;
+    return {
+      sentence_text: String(c.sentence_text || '').trim(),
+      card_role: role,
+      object_name: String(c.object_name || '').trim().toLowerCase(),
+      quantity:
+        c.quantity === '' || c.quantity === null || c.quantity === undefined
+          ? null
+          : Number(c.quantity),
+      operation_type: role === 'CHANGE' && validOps.has(rawOp) ? rawOp : null,
+    };
+  });
 
   for (const c of normalized) {
     if (!c.sentence_text || !validRoles.has(c.card_role) || !c.object_name) {
@@ -298,7 +346,7 @@ async function syncLevelProgress(userId, levelId) {
   return { levelCompleted, completedQuestions, totalQuestions };
 }
 
-// 1. ENDPOINT LOGIN (publik)
+// 1. ENDPOINT AUTENTIKASI (LOGIN & REGISTER MANDIRI SISWA)
 app.post('/api/login', async (req, res) => {
   const { username, password } = req.body;
   try {
@@ -327,6 +375,40 @@ app.post('/api/login', async (req, res) => {
     const user = { id: found.id, username: found.username, role: found.role };
     const token = signToken(user);
     res.json({ token, user });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/register', async (req, res) => {
+  const cleanUsername = String(req.body.username || '').trim();
+  const cleanPassword = String(req.body.password || '').trim();
+
+  if (cleanUsername.length < 3 || cleanUsername.length > 50) {
+    return res.status(400).json({ message: 'Username minimal 3 karakter.' });
+  }
+  if (!/^[a-zA-Z0-9._-]+$/.test(cleanUsername)) {
+    return res
+      .status(400)
+      .json({ message: 'Username hanya boleh berisi huruf, angka, titik, underscore, atau strip.' });
+  }
+  if (cleanPassword.length < 4) {
+    return res.status(400).json({ message: 'Password minimal 4 karakter.' });
+  }
+
+  try {
+    const [exists] = await pool.query('SELECT id FROM users WHERE username = ?', [cleanUsername]);
+    if (exists.length > 0) {
+      return res.status(409).json({ message: `Username "${cleanUsername}" sudah digunakan.` });
+    }
+
+    const [result] = await pool.query(
+      "INSERT INTO users (username, password, role) VALUES (?, ?, 'student')",
+      [cleanUsername, hashPassword(cleanPassword)]
+    );
+    const user = { id: result.insertId, username: cleanUsername, role: 'student' };
+    const token = signToken(user);
+    res.status(201).json({ token, user });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -461,7 +543,7 @@ app.get('/api/levels/:id', requireAuth, async (req, res) => {
   }
 });
 
-// 4. ENDPOINT VALIDASI SUSUNAN KARTU MONSAKUN PER SOAL (cek kepemilikan level)
+// 4. ENDPOINT VALIDASI SUSUNAN KARTU MONSAKUN PER SOAL (+ LOG JENIS KESALAHAN & VALIDASI + / -)
 app.post('/api/levels/:id/check', requireAuth, async (req, res) => {
   const { id } = req.params;
   const actor = req.actor;
@@ -518,35 +600,42 @@ app.post('/api/levels/:id/check', requireAuth, async (req, res) => {
       });
     }
 
-    const recordFailedAttempt = async () => {
+    const recordFailedAttempt = async (errorType) => {
       await pool.query(
         `INSERT INTO user_question_progress (user_id, level_id, question_id, is_completed, attempts)
          VALUES (?, ?, ?, FALSE, 1)
          ON DUPLICATE KEY UPDATE attempts = attempts + 1`,
         [actor.id, id, question.id]
       );
+      await pool.query(
+        'INSERT INTO attempt_logs (user_id, level_id, question_id, is_correct, error_type) VALUES (?, ?, ?, 0, ?)',
+        [actor.id, id, question.id, errorType]
+      );
       await syncLevelProgress(actor.id, id);
     };
 
     // Tahap 1: Cek Struktur Cerita (Sintaks)
     if (slot1.card_role !== 'INITIAL') {
-      await recordFailedAttempt();
+      await recordFailedAttempt('SYNTAX');
       return res.json({
         isCorrect: false,
+        errorType: 'SYNTAX',
         feedback: 'Slot 1 salah: Mulailah cerita dengan kalimat yang menjelaskan keadaan awal.',
       });
     }
     if (slot2.card_role !== 'CHANGE') {
-      await recordFailedAttempt();
+      await recordFailedAttempt('SYNTAX');
       return res.json({
         isCorrect: false,
-        feedback: 'Slot 2 salah: Bagian tengah harus berisi kejadian perubahan atau penambahan.',
+        errorType: 'SYNTAX',
+        feedback: 'Slot 2 salah: Bagian tengah harus berisi kejadian perubahan (bertambah/berkurang).',
       });
     }
     if (slot3.card_role !== 'QUESTION') {
-      await recordFailedAttempt();
+      await recordFailedAttempt('SYNTAX');
       return res.json({
         isCorrect: false,
+        errorType: 'SYNTAX',
         feedback: 'Slot 3 salah: Akhiri soal cerita dengan kalimat pertanyaan.',
       });
     }
@@ -556,34 +645,47 @@ app.post('/api/levels/:id/check', requireAuth, async (req, res) => {
       slot1.object_name !== slot2.object_name ||
       slot2.object_name !== slot3.object_name
     ) {
-      await recordFailedAttempt();
+      await recordFailedAttempt('OBJECT');
       return res.json({
         isCorrect: false,
+        errorType: 'OBJECT',
         feedback: `Objek cerita tidak konsisten! Kamu mencampur "${slot1.object_name}" dengan "${slot2.object_name}".`,
       });
     }
 
-    // Tahap 3: Cek Kesesuaian Angka dengan Target Operasi Soal
-    const eqMatch = String(question.target_equation || '').match(/(\d+)\s*[+\-x×*÷/]\s*(\d+)/);
-    const expectedFirst = eqMatch ? Number(eqMatch[1]) : 3;
-    const expectedSecond = eqMatch ? Number(eqMatch[2]) : 4;
+    // Tahap 3: Cek Jenis Operasi (+ vs -) pada Kartu Perubahan
+    const { first: expectedFirst, second: expectedSecond, op: expectedOp } = parseEquation(
+      question.target_equation
+    );
+    if (expectedOp && slot2.operation_type && slot2.operation_type !== expectedOp) {
+      await recordFailedAttempt('OPERATION');
+      const expectedText = expectedOp === 'ADD' ? 'penjumlahan (+)' : 'pengurangan (-)';
+      return res.json({
+        isCorrect: false,
+        errorType: 'OPERATION',
+        feedback: `Jenis kejadian di Slot 2 belum sesuai! Rumus ${question.target_equation} membutuhkan kejadian ${expectedText}.`,
+      });
+    }
 
+    // Tahap 4: Cek Kesesuaian Angka dengan Target Operasi Soal
     if (
       expectedFirst !== expectedSecond &&
       slot1.quantity === expectedSecond &&
       slot2.quantity === expectedFirst
     ) {
-      await recordFailedAttempt();
+      await recordFailedAttempt('NUMBER_ORDER');
       return res.json({
         isCorrect: false,
+        errorType: 'NUMBER_ORDER',
         feedback: `Urutan angka terbalik! Sesuai rumus ${question.target_equation}, keadaan awal harus berjumlah ${expectedFirst}.`,
       });
     }
 
     if (slot1.quantity !== expectedFirst || slot2.quantity !== expectedSecond) {
-      await recordFailedAttempt();
+      await recordFailedAttempt('NUMBER_VALUE');
       return res.json({
         isCorrect: false,
+        errorType: 'NUMBER_VALUE',
         feedback: `Angka pada kartu belum sesuai dengan rumus target (${question.target_equation}).`,
       });
     }
@@ -595,6 +697,10 @@ app.post('/api/levels/:id/check', requireAuth, async (req, res) => {
          is_completed = TRUE,
          attempts = attempts + 1,
          completed_at = COALESCE(completed_at, CURRENT_TIMESTAMP)`,
+      [actor.id, id, question.id]
+    );
+    await pool.query(
+      'INSERT INTO attempt_logs (user_id, level_id, question_id, is_correct, error_type) VALUES (?, ?, ?, 1, NULL)',
       [actor.id, id, question.id]
     );
     const progressSummary = await syncLevelProgress(actor.id, id);
@@ -609,7 +715,7 @@ app.post('/api/levels/:id/check', requireAuth, async (req, res) => {
   }
 });
 
-// 5. ENDPOINT KELAS (TEACHER/ADMIN KELOLA KELAS; STUDENT GABUNG VIA KODE)
+// 5. ENDPOINT KELAS & ANGGOTA KELAS (TEACHER/ADMIN KELOLA; STUDENT GABUNG VIA KODE)
 app.get('/api/classes', requireAuth, requireRole('teacher', 'admin'), async (req, res) => {
   try {
     const isTeacher = req.actor.role === 'teacher';
@@ -673,6 +779,112 @@ app.post('/api/classes', requireAuth, requireRole('teacher', 'admin'), async (re
   }
 });
 
+app.get('/api/classes/:id/members', requireAuth, requireRole('teacher', 'admin'), async (req, res) => {
+  const classId = Number(req.params.id);
+  try {
+    const [clsRows] = await pool.query('SELECT * FROM classes WHERE id = ?', [classId]);
+    if (clsRows.length === 0) {
+      return res.status(404).json({ message: 'Kelas tidak ditemukan.' });
+    }
+    if (req.actor.role === 'teacher' && clsRows[0].teacher_id !== req.actor.id) {
+      return res.status(403).json({ message: 'Kamu hanya bisa melihat anggota kelas milikmu.' });
+    }
+
+    const [members] = await pool.query(
+      `SELECT
+         u.id,
+         u.username,
+         cm.joined_at,
+         COUNT(DISTINCT CASE WHEN uqp.is_completed = 1 AND l.class_id = ? THEN uqp.question_id END) AS completed_questions,
+         COALESCE(SUM(CASE WHEN l.class_id = ? THEN uqp.attempts ELSE 0 END), 0) AS total_attempts
+       FROM class_members cm
+       JOIN users u ON u.id = cm.student_id
+       LEFT JOIN user_question_progress uqp ON uqp.user_id = u.id
+       LEFT JOIN levels l ON l.id = uqp.level_id
+       WHERE cm.class_id = ?
+       GROUP BY u.id, u.username, cm.joined_at
+       ORDER BY cm.joined_at DESC`,
+      [classId, classId, classId]
+    );
+    res.json(members);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.delete(
+  '/api/classes/:id/members/:studentId',
+  requireAuth,
+  requireRole('teacher', 'admin'),
+  async (req, res) => {
+    const classId = Number(req.params.id);
+    const studentId = Number(req.params.studentId);
+    try {
+      const [clsRows] = await pool.query('SELECT * FROM classes WHERE id = ?', [classId]);
+      if (clsRows.length === 0) {
+        return res.status(404).json({ message: 'Kelas tidak ditemukan.' });
+      }
+      if (req.actor.role === 'teacher' && clsRows[0].teacher_id !== req.actor.id) {
+        return res.status(403).json({ message: 'Kamu hanya bisa mengeluarkan siswa dari kelasmu.' });
+      }
+      await pool.query('DELETE FROM class_members WHERE class_id = ? AND student_id = ?', [
+        classId,
+        studentId,
+      ]);
+      res.json({ removed: true });
+    } catch (err) {
+      res.status(500).json({ error: err.message });
+    }
+  }
+);
+
+app.post(
+  '/api/classes/:id/members/:studentId/reset',
+  requireAuth,
+  requireRole('teacher', 'admin'),
+  async (req, res) => {
+    const classId = Number(req.params.id);
+    const studentId = Number(req.params.studentId);
+    const conn = await pool.getConnection();
+    try {
+      await conn.beginTransaction();
+      const [clsRows] = await conn.query('SELECT * FROM classes WHERE id = ?', [classId]);
+      if (clsRows.length === 0) {
+        await conn.rollback();
+        return res.status(404).json({ message: 'Kelas tidak ditemukan.' });
+      }
+      if (req.actor.role === 'teacher' && clsRows[0].teacher_id !== req.actor.id) {
+        await conn.rollback();
+        return res.status(403).json({ message: 'Kamu hanya bisa mereset progres siswa di kelasmu.' });
+      }
+
+      const [classLevels] = await conn.query('SELECT id FROM levels WHERE class_id = ?', [classId]);
+      const levelIds = classLevels.map((l) => l.id);
+      if (levelIds.length > 0) {
+        await conn.query(
+          'DELETE FROM user_question_progress WHERE user_id = ? AND level_id IN (?)',
+          [studentId, levelIds]
+        );
+        await conn.query('DELETE FROM user_progress WHERE user_id = ? AND level_id IN (?)', [
+          studentId,
+          levelIds,
+        ]);
+        await conn.query('DELETE FROM attempt_logs WHERE user_id = ? AND level_id IN (?)', [
+          studentId,
+          levelIds,
+        ]);
+      }
+      await conn.commit();
+      res.json({ reset: true, affectedLevels: levelIds.length });
+    } catch (err) {
+      await conn.rollback();
+      res.status(500).json({ error: err.message });
+    } finally {
+      conn.release();
+    }
+  }
+);
+
 app.delete('/api/classes/:id', requireAuth, requireRole('teacher', 'admin'), async (req, res) => {
   const { id } = req.params;
   const conn = await pool.getConnection();
@@ -690,6 +902,7 @@ app.delete('/api/classes/:id', requireAuth, requireRole('teacher', 'admin'), asy
 
     const [classLevels] = await conn.query('SELECT id FROM levels WHERE class_id = ?', [id]);
     for (const lvl of classLevels) {
+      await conn.query('DELETE FROM attempt_logs WHERE level_id = ?', [lvl.id]);
       await conn.query('DELETE FROM user_question_progress WHERE level_id = ?', [lvl.id]);
       await conn.query('DELETE FROM user_progress WHERE level_id = ?', [lvl.id]);
       await conn.query('DELETE FROM cards WHERE level_id = ?', [lvl.id]);
@@ -775,7 +988,7 @@ app.post('/api/student/join-class', requireAuth, requireRole('student'), async (
   }
 });
 
-// Helper bersama untuk menghitung data dashboard & analitik nilai
+// Helper bersama untuk menghitung data dashboard, analitik nilai, & pola kesalahan
 async function buildAdminDashboardData(actor, classIdParam) {
   const classId = Number(classIdParam);
   const hasClassFilter = Number.isInteger(classId) && classId > 0;
@@ -823,7 +1036,7 @@ async function buildAdminDashboardData(actor, classIdParam) {
     studentRows = rows;
   }
 
-  const [[levelRows], [allQuestionRows], [qProgressRows]] = await Promise.all([
+  const [[levelRows], [allQuestionRows], [qProgressRows], [errorLogRows]] = await Promise.all([
     isTeacher
       ? hasClassFilter
         ? pool.query(
@@ -848,6 +1061,9 @@ async function buildAdminDashboardData(actor, classIdParam) {
     pool.query(
       'SELECT user_id, level_id, question_id, is_completed, attempts, completed_at FROM user_question_progress'
     ),
+    pool.query(
+      'SELECT user_id, level_id, error_type FROM attempt_logs WHERE is_correct = 0 AND error_type IS NOT NULL'
+    ),
   ]);
 
   const allowedLevelIds = new Set(levelRows.map((l) => l.id));
@@ -870,6 +1086,31 @@ async function buildAdminDashboardData(actor, classIdParam) {
     if (!progressByLevel[row.level_id]) progressByLevel[row.level_id] = [];
     progressByLevel[row.level_id].push(row);
   }
+
+  const errorCounts = {
+    SYNTAX: 0,
+    OBJECT: 0,
+    OPERATION: 0,
+    NUMBER_ORDER: 0,
+    NUMBER_VALUE: 0,
+  };
+  let totalErrorsLogged = 0;
+  for (const log of errorLogRows) {
+    if (!allowedStudentIds.has(log.user_id) || !allowedLevelIds.has(log.level_id)) continue;
+    if (errorCounts[log.error_type] !== undefined) {
+      errorCounts[log.error_type] += 1;
+      totalErrorsLogged += 1;
+    }
+  }
+
+  const errorAnalytics = Object.entries(errorCounts)
+    .map(([type, count]) => ({
+      type,
+      label: ERROR_TYPE_LABELS[type] || type,
+      count,
+      percent: totalErrorsLogged > 0 ? Math.round((count / totalErrorsLogged) * 100) : 0,
+    }))
+    .sort((a, b) => b.count - a.count);
 
   const students = studentRows.map((student) => {
     const records = progressByUser[student.id] || [];
@@ -1003,6 +1244,7 @@ async function buildAdminDashboardData(actor, classIdParam) {
       totalStudents,
       totalLevels,
       totalQuestions,
+      totalErrorsLogged,
       avgCompletionRate,
       avgScore,
       highestScore,
@@ -1013,6 +1255,7 @@ async function buildAdminDashboardData(actor, classIdParam) {
       avgAttempts,
     },
     statusDistribution,
+    errorAnalytics,
     students,
     levelStats,
   };
@@ -1170,7 +1413,6 @@ app.post('/api/admin/levels', requireAuth, requireRole('teacher', 'admin'), asyn
       }
     }
 
-    // Penomoran level terpisah per kelas (Soal Utama 1..N, tiap Kelas 1..N)
     const [[maxRow]] =
       parsedClassId === null
         ? await conn.query(
@@ -1195,8 +1437,16 @@ app.post('/api/admin/levels', requireAuth, requireRole('teacher', 'admin'), asyn
 
     for (const c of validated.cards) {
       await conn.query(
-        'INSERT INTO cards (level_id, question_id, sentence_text, card_role, object_name, quantity) VALUES (?, ?, ?, ?, ?, ?)',
-        [newLevelId, qResult.insertId, c.sentence_text, c.card_role, c.object_name, c.card_role === 'QUESTION' ? null : c.quantity]
+        'INSERT INTO cards (level_id, question_id, sentence_text, card_role, object_name, quantity, operation_type) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        [
+          newLevelId,
+          qResult.insertId,
+          c.sentence_text,
+          c.card_role,
+          c.object_name,
+          c.card_role === 'QUESTION' ? null : c.quantity,
+          c.operation_type,
+        ]
       );
     }
 
@@ -1266,8 +1516,16 @@ app.post(
 
       for (const c of validated.cards) {
         await conn.query(
-          'INSERT INTO cards (level_id, question_id, sentence_text, card_role, object_name, quantity) VALUES (?, ?, ?, ?, ?, ?)',
-          [id, qResult.insertId, c.sentence_text, c.card_role, c.object_name, c.card_role === 'QUESTION' ? null : c.quantity]
+          'INSERT INTO cards (level_id, question_id, sentence_text, card_role, object_name, quantity, operation_type) VALUES (?, ?, ?, ?, ?, ?, ?)',
+          [
+            id,
+            qResult.insertId,
+            c.sentence_text,
+            c.card_role,
+            c.object_name,
+            c.card_role === 'QUESTION' ? null : c.quantity,
+            c.operation_type,
+          ]
         );
       }
 
@@ -1359,7 +1617,7 @@ app.put(
       await conn.query('DELETE FROM cards WHERE question_id = ?', [id]);
       for (const c of validated.cards) {
         await conn.query(
-          'INSERT INTO cards (level_id, question_id, sentence_text, card_role, object_name, quantity) VALUES (?, ?, ?, ?, ?, ?)',
+          'INSERT INTO cards (level_id, question_id, sentence_text, card_role, object_name, quantity, operation_type) VALUES (?, ?, ?, ?, ?, ?, ?)',
           [
             q.level_id,
             id,
@@ -1367,6 +1625,7 @@ app.put(
             c.card_role,
             c.object_name,
             c.card_role === 'QUESTION' ? null : c.quantity,
+            c.operation_type,
           ]
         );
       }
@@ -1409,6 +1668,7 @@ app.delete(
         await conn.rollback();
         return res.status(403).json({ message: 'Kamu hanya bisa menghapus soal buatanmu sendiri.' });
       }
+      await conn.query('DELETE FROM attempt_logs WHERE question_id = ?', [id]);
       await conn.query('DELETE FROM user_question_progress WHERE question_id = ?', [id]);
       await conn.query('DELETE FROM cards WHERE question_id = ?', [id]);
       await conn.query('DELETE FROM questions WHERE id = ?', [id]);
@@ -1437,6 +1697,7 @@ app.delete('/api/admin/levels/:id', requireAuth, requireRole('teacher', 'admin')
       await conn.rollback();
       return res.status(403).json({ message: 'Kamu hanya bisa menghapus level buatanmu sendiri.' });
     }
+    await conn.query('DELETE FROM attempt_logs WHERE level_id = ?', [id]);
     await conn.query('DELETE FROM user_question_progress WHERE level_id = ?', [id]);
     await conn.query('DELETE FROM user_progress WHERE level_id = ?', [id]);
     await conn.query('DELETE FROM cards WHERE level_id = ?', [id]);
@@ -1495,6 +1756,7 @@ app.delete('/api/admin/users/:id', requireAuth, requireRole('admin'), async (req
   const conn = await pool.getConnection();
   try {
     await conn.beginTransaction();
+    await conn.query('DELETE FROM attempt_logs WHERE user_id = ?', [targetId]);
     await conn.query('DELETE FROM class_members WHERE student_id = ?', [targetId]);
     await conn.query('DELETE FROM user_question_progress WHERE user_id = ?', [targetId]);
     await conn.query('DELETE FROM user_progress WHERE user_id = ?', [targetId]);

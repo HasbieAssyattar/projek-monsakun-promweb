@@ -1,38 +1,41 @@
 # Web Pembelajaran MONSAKUN (Problem-Posing Math)
 
-> **Status Proyek:** Berjalan — Panel Siswa (10 Soal per Level) & Panel Admin (Analitik, Kelola Soal, Ekspor CSV)  
+> **Status Proyek:** Lengkap — 3 Role (`student`, `teacher`, `admin`), JWT + Hash `scrypt`, Kelas & Kode Gabung, Level 1–2 (20 Soal Utama), Analitik Pola Kesalahan, & Ekspor Nilai CSV  
 > **Target:** Aplikasi Web Edukasi Matematika Interaktif berbasis *Problem Posing*
 
 ---
 
 ## 1. Ringkasan Produk
 
-**Monsakun** adalah media pembelajaran matematika interaktif di mana siswa belajar **menyusun soal cerita matematika sendiri** (*Problem Posing*) menggunakan potongan kartu kalimat, bukan sekadar menjawab soal.
-
-Berdasarkan **Triplet Structure Model**, satu soal cerita tersusun dari **3 kartu kalimat** yang saling berkaitan secara struktur, objek, dan angka sesuai target operasi hitung:
-1. **Slot 1 (Keadaan Awal):** *"Ani memiliki 3 buah apel."*
-2. **Slot 2 (Kejadian / Perubahan):** *"Budi memberi Ani 4 buah apel lagi."*
-3. **Slot 3 (Pertanyaan):** *"Berapa jumlah apel Ani sekarang?"*
+**Monsakun** adalah media pembelajaran matematika interaktif di mana siswa belajar **menyusun soal cerita matematika sendiri** (*Problem Posing*) menggunakan potongan kartu kalimat berdasarkan **Triplet Structure Model**:
+1. **Slot 1 (Keadaan Awal):** *"Ani memiliki 9 buah apel."*
+2. **Slot 2 (Kejadian / Perubahan — Penjumlahan `+` / Pengurangan `-`):** *"Ani memakan 4 buah apel miliknya."*
+3. **Slot 3 (Pertanyaan):** *"Berapa sisa apel Ani sekarang?"*
 
 ### Fitur Utama
+- **Autentikasi & Keamanan:**
+  - Login & **Registrasi Mandiri Siswa** (`POST /api/register`), password di-hash dengan `crypto.scrypt` + salt acak, dan autentikasi **JWT (`HS256` Bearer token)**.
+  - Proteksi RBAC + *object-level authorization* di setiap endpoint backend.
 - **Panel Siswa:**
-  - Setiap level terdiri dari hingga **10 soal** dengan navigasi nomor soal (`1–10`) dan status progres per soal.
-  - Kartu kalimat di sebelah kanan dapat di-**drag-and-drop bebas ke mana saja** di layar, dimasukkan ke 3 slot, ditukar antar-slot, atau diklik langsung (tersedia tombol **Rapikan Kartu**).
-  - Umpan balik diagnostik otomatis dari backend (cek struktur kalimat, konsistensi objek, dan kesesuaian angka dengan rumus target soal).
-- **Panel Admin (Sidebar):**
-  - **Ringkasan:** jumlah siswa, rata-rata ketuntasan, siswa **Perlu Pendampingan**, rata-rata percobaan, ketuntasan per level, dan tabel progres siswa dengan filter status.
-  - **Kelola Soal:** tambah level baru atau tambah soal ke level yang ada (maks 10 soal per level), **Edit** soal & kartu, **Ubah Judul** level, **Hapus** soal/level, serta collapse/expand form dan daftar level.
-  - **Analitik & Nilai:** rata-rata nilai, nilai tertinggi/terendah, distribusi status siswa, kesulitan per level, rekap nilai, dan **Unduh Nilai CSV** (`nilai-monsakun.csv`).
-  - **Akses Panel Siswa:** admin dapat berpindah ke tampilan siswa untuk mencoba soal tanpa memengaruhi data statistik siswa.
+  - **Gabung Kelas** menggunakan kode 6 karakter dari guru.
+  - Tampilan terpisah antara **Soal Utama** (Level 1 Penjumlahan 10 soal & Level 2 Pengurangan 10 soal) dan **Soal Kelas** per kelas yang diikuti.
+  - Kartu kalimat di sebelah kanan bisa di-**drag-and-drop bebas ke mana saja** di layar, dimasukkan/ditukar antar-slot, atau diklik langsung.
+  - Umpan balik diagnostik otomatis: cek struktur kalimat, konsistensi objek, **jenis operasi (`+` vs `-`)**, urutan angka, dan kesesuaian angka.
+- **Panel Guru (`teacher`):**
+  - **Kelas:** buat kelas baru (otomatis dapat kode gabung + tombol salin), lihat daftar anggota, **Reset Progres**, dan **Keluarkan Siswa**.
+  - **Kelola Soal:** CRUD level & soal khusus kelas miliknya (maks 10 soal/level, penomoran mulai dari Level 1 per kelas, pilihan jenis operasi `+` / `-` pada kartu perubahan). Tidak melihat Soal Utama.
+  - **Ringkasan & Analitik:** progres siswa di kelasnya, **Pola Kesalahan Siswa**, rekap nilai, dan **Unduh Nilai CSV**.
+- **Panel Admin (`admin`):**
+  - Semua fitur analitik & moderasi lintas kelas, kelola **Soal Utama**, dan **Kelola User** (tambah/hapus akun `student`, `teacher`, `admin`).
 
 ---
 
 ## 2. Tech Stack
 
-- **Frontend:** React 19 + Vite (`frontend/`)
-- **Backend:** Node.js + Express 5 (`backend/`)
-- **Database:** MySQL (Laragon) via `mysql2` (`database/db_monsakun.sql`)
-- **Dev Runner:** Script root `dev.mjs` (menjalankan backend & frontend bersamaan tanpa dependency tambahan)
+- **Frontend:** React 19 + Vite (`frontend/src/components/`)
+- **Backend:** Node.js + Express 5 + built-in `crypto` (HS256 JWT & `scrypt`) (`backend/`)
+- **Database:** MySQL (`database/db_monsakun.sql`)
+- **Dev Runner:** Script root `dev.mjs`
 
 ---
 
@@ -41,24 +44,26 @@ Berdasarkan **Triplet Structure Model**, satu soal cerita tersusun dari **3 kart
 ```text
 projek-monsakun-promweb/
 ├── backend/
-│   ├── .env                   # Konfigurasi port & koneksi MySQL
+│   ├── .env.example             # Template konfigurasi environment backend
 │   ├── package.json
-│   └── server.js              # Express API, validasi Monsakun, & endpoint admin
+│   └── server.js                # Express API, JWT auth, validasi Monsakun, & analitik
 ├── database/
-│   └── db_monsakun.sql        # Dump database MySQL (skema + 10 soal Level 1 + user)
+│   └── db_monsakun.sql          # Dump MySQL (skema + Level 1 & 2 + akun default)
 ├── frontend/
-│   ├── .env                   # URL Backend API (VITE_API_URL)
-│   ├── public/
+│   ├── .env.example             # Template konfigurasi environment frontend
 │   ├── src/
-│   │   ├── App.jsx            # Login, Pilih Level, Workspace Game, & Panel Admin
+│   │   ├── components/
+│   │   │   ├── LoginView.jsx         # Login & Daftar Siswa
+│   │   │   ├── StudentLevelsView.jsx # Gabung Kelas, Soal Utama, & Soal Kelas
+│   │   │   ├── GameWorkspace.jsx     # 10 soal/level, 3 slot, & kartu bebas geser
+│   │   │   └── StaffDashboard.jsx    # Sidebar Admin/Guru, Kelas, Soal, Analitik, User
+│   │   ├── App.jsx
 │   │   ├── App.css
 │   │   ├── index.css
 │   │   └── main.jsx
-│   ├── index.html
-│   ├── package.json
-│   └── vite.config.js
-├── dev.mjs                    # Runner paralel backend + frontend
-├── package.json               # Script root (`npm run dev`)
+│   └── package.json
+├── dev.mjs
+├── package.json
 └── README.md
 ```
 
@@ -68,87 +73,50 @@ projek-monsakun-promweb/
 
 ### Prasyarat
 - **Node.js (LTS)** & **npm**
-- **MySQL** (misalnya melalui **Laragon** atau XAMPP)
+- **MySQL** (Laragon / XAMPP)
 
-### Langkah 1: Nyalakan MySQL & Impor Database
-Nyalakan service **MySQL** (di Laragon klik **Start All** / start MySQL), lalu impor file `database/db_monsakun.sql` (melalui HeidiSQL/phpMyAdmin atau terminal):
+### Langkah 1: Impor Database
+Nyalakan **MySQL**, lalu impor `database/db_monsakun.sql`:
 ```bash
 mysql -u root < database/db_monsakun.sql
 ```
 
-Database `db_monsakun` berisi tabel:
-- `users` (`id`, `username`, `password`, `role`)
-- `levels` (`id`, `level_number`, `title`, `instruction`, `target_equation`)
-- `questions` (`id`, `level_id`, `question_number`, `instruction`, `target_equation`)
-- `cards` (`id`, `level_id`, `question_id`, `sentence_text`, `card_role`, `object_name`, `quantity`)
-- `user_progress` (`id`, `user_id`, `level_id`, `is_completed`, `attempts`, `completed_at`)
-- `user_question_progress` (`id`, `user_id`, `level_id`, `question_id`, `is_completed`, `attempts`, `completed_at`)
+### Langkah 2: Salin & Sesuaikan `.env`
+Salin `backend/.env.example` → `backend/.env` dan `frontend/.env.example` → `frontend/.env`, lalu pastikan `AUTH_SECRET` dan konfigurasi DB sesuai.
 
-### Langkah 2: Konfigurasi Environment (`.env`)
-Pastikan file `.env` sudah sesuai di masing-masing folder:
-
-**`backend/.env`**
-```env
-PORT=5000
-DB_HOST=localhost
-DB_USER=root
-DB_PASSWORD=
-DB_NAME=db_monsakun
-```
-
-**`frontend/.env`**
-```env
-VITE_API_URL=http://localhost:5000/api
-```
-
-### Langkah 3: Install Dependencies (sekali di awal)
+### Langkah 3: Install Dependencies & Jalankan
 ```bash
 cd backend && npm install
 cd ../frontend && npm install
-```
-
-### Langkah 4: Jalankan Aplikasi (dari Folder Root)
-Cukup jalankan satu perintah dari folder root `projek-monsakun-promweb`:
-```bash
+cd ..
 npm run dev
 ```
 
-Aplikasi akan langsung berjalan bersamaan di:
+Aplikasi berjalan di:
 - **Frontend:** http://localhost:5173
 - **Backend API:** http://localhost:5000
 
-Tekan `Ctrl + C` di terminal untuk menghentikan keduanya sekaligus.
-
-> **Akun Login Default (dari `database/db_monsakun.sql`):**  
-> - **Siswa:** Username `siswa1` | Password `123456`  
-> - **Admin:** Username `admin` | Password `admin123`
-
----
-
-## 5. Endpoint API
-
-| Method | Endpoint | Fungsi |
-| :--- | :--- | :--- |
-| `POST` | `/api/login` | Login siswa / admin (`{ username, password }`) |
-| `GET` | `/api/levels?userId=:id` | Mengambil daftar level beserta jumlah soal selesai & status |
-| `GET` | `/api/levels/:id?userId=:id` | Mengambil detail level, daftar soal (`1–10`), & kartu acak per soal |
-| `POST` | `/api/levels/:id/check` | Validasi 3 kartu pada `questionId` (`{ userId, questionId, slotCardIds }`) & simpan progres |
-| `GET` | `/api/admin/dashboard` | Ringkasan KPI, distribusi status, analitik nilai, & progres siswa |
-| `GET` | `/api/admin/export-csv` | Mengunduh rekap nilai & progres siswa (`nilai-monsakun.csv`) |
-| `GET` | `/api/admin/levels` | Mengambil semua level beserta daftar soal dan kartunya |
-| `POST` | `/api/admin/levels` | Membuat level baru sekaligus soal pertamanya |
-| `PUT` | `/api/admin/levels/:id` | Mengubah judul level |
-| `DELETE` | `/api/admin/levels/:id` | Menghapus level beserta seluruh soal, kartu, & progresnya |
-| `POST` | `/api/admin/levels/:id/questions` | Menambah soal baru ke level tertentu (maks 10 soal/level) |
-| `PUT` | `/api/admin/questions/:id` | Memperbarui target operasi, instruksi, & kartu pada soal |
-| `DELETE` | `/api/admin/questions/:id` | Menghapus satu soal beserta kartu & progresnya |
+> **Akun Default (dari `database/db_monsakun.sql`):**
+> - **Siswa:** `siswa1` / `123456`
+> - **Guru:** `guru1` / `guru123` (Kelas contoh: `Kelas 1A`, kode gabung: `MONSA1`)
+> - **Admin:** `admin` / `admin123`
 
 ---
 
-## 6. Rencana Pengembangan Berikutnya
+## 5. Endpoint API Utama
 
-- [x] Mendukung 10 soal per level & validasi dinamis sesuai target operasi.
-- [x] Dashboard Admin (Ringkasan, Kelola Soal CRUD, Analitik, & Ekspor CSV).
-- [ ] Manajemen akun siswa (CRUD siswa) dari panel admin.
-- [ ] Hashing password (`bcrypt`) & autentikasi berbasis JWT untuk endpoint siswa dan admin.
-- [ ] Deploy produksi (Frontend ke Vercel/Netlify, Backend + DB ke Railway/Render/VPS).
+| Method | Endpoint | Akses | Fungsi |
+| :--- | :--- | :--- | :--- |
+| `POST` | `/api/login` | Publik | Login & mendapatkan token JWT |
+| `POST` | `/api/register` | Publik | Registrasi mandiri akun `student` |
+| `GET` | `/api/levels` | Login | Daftar Soal Utama & Soal Kelas sesuai role |
+| `GET` | `/api/levels/:id` | Login | Detail level, daftar soal (`1–10`), & kartu acak |
+| `POST` | `/api/levels/:id/check` | Login | Validasi 3 kartu (+ catat jenis kesalahan ke `attempt_logs`) |
+| `GET` | `/api/student/classes` | `student` | Daftar kelas yang diikuti siswa |
+| `POST` | `/api/student/join-class` | `student` | Gabung kelas lewat kode 6 karakter |
+| `GET/POST/DELETE` | `/api/classes` | `teacher`, `admin` | Kelola kelas & kode gabung |
+| `GET/DELETE/POST` | `/api/classes/:id/members` | `teacher`, `admin` | Lihat anggota, keluarkan siswa, & reset progres kelas |
+| `GET` | `/api/admin/dashboard` | `teacher`, `admin` | KPI, distribusi status, **pola kesalahan**, & progres siswa |
+| `GET` | `/api/admin/export-csv` | `teacher`, `admin` | Unduh rekap nilai (`nilai-monsakun.csv`) |
+| `GET/POST/PUT/DELETE` | `/api/admin/levels` & `/questions` | `teacher`, `admin` | Kelola level & soal (maks 10 soal/level) |
+| `GET/POST/DELETE` | `/api/admin/users` | `admin` | Kelola akun `student`, `teacher`, dan `admin` |
