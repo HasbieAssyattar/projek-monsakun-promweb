@@ -33,13 +33,15 @@ const readSavedUser = () => {
   }
 };
 
+const isStaffRole = (role) => role === 'admin' || role === 'teacher';
+
 export default function App() {
   // Navigasi halaman: 'login' | 'levels' | 'game' | 'admin'
   const [user, setUser] = useState(readSavedUser);
   const [view, setView] = useState(() => {
     const saved = readSavedUser();
     if (!saved) return 'login';
-    return saved.role === 'admin' ? 'admin' : 'levels';
+    return isStaffRole(saved.role) ? 'admin' : 'levels';
   });
 
   // State Login
@@ -47,13 +49,30 @@ export default function App() {
   const [password, setPassword] = useState('123456');
   const [loginError, setLoginError] = useState('');
 
-  // State Dashboard Admin
-  const [adminTab, setAdminTab] = useState('overview'); // 'overview' | 'questions'
+  // State Dashboard Admin / Guru
+  const [adminTab, setAdminTab] = useState('overview'); // 'overview' | 'classes' | 'questions' | 'analytics' | 'users'
   const [adminData, setAdminData] = useState(null);
   const [adminLevels, setAdminLevels] = useState([]);
+  const [adminClasses, setAdminClasses] = useState([]);
+  const [adminUsers, setAdminUsers] = useState([]);
+  const [selectedClassId, setSelectedClassId] = useState('');
   const [adminLoading, setAdminLoading] = useState(false);
   const [adminError, setAdminError] = useState('');
   const [studentFilter, setStudentFilter] = useState('ALL');
+
+  // State Kelas (Guru & Siswa)
+  const [newClassName, setNewClassName] = useState('');
+  const [classNotice, setClassNotice] = useState(null);
+  const [copiedCode, setCopiedCode] = useState('');
+  const [studentClasses, setStudentClasses] = useState([]);
+  const [joinCodeInput, setJoinCodeInput] = useState('');
+  const [joinNotice, setJoinNotice] = useState(null);
+
+  // State Kelola User (Khusus Admin)
+  const [newUserUsername, setNewUserUsername] = useState('');
+  const [newUserPassword, setNewUserPassword] = useState('');
+  const [newUserRole, setNewUserRole] = useState('student');
+  const [userNotice, setUserNotice] = useState(null);
 
   // State Form Tambah / Edit Soal Admin
   const [editingQuestion, setEditingQuestion] = useState(null);
@@ -221,33 +240,185 @@ export default function App() {
     return null;
   }, []);
 
-  // 2. Ambil Daftar Level
+  // 2. Ambil Daftar Level & Kelas Siswa
   const fetchLevels = useCallback(async (userId) => {
-    const res = await fetch(`${API_URL}/levels?userId=${userId}`);
-    const data = await res.json();
-    setLevels(data);
+    const [lvlRes, clsRes] = await Promise.all([
+      fetch(`${API_URL}/levels?userId=${userId}`),
+      fetch(`${API_URL}/student/classes?userId=${userId}`),
+    ]);
+    const [lvlData, clsData] = await Promise.all([lvlRes.json(), clsRes.json()]);
+    if (Array.isArray(lvlData)) setLevels(lvlData);
+    if (Array.isArray(clsData)) setStudentClasses(clsData);
   }, []);
 
-  // Ambil Data Dashboard Admin + Daftar Soal
-  const fetchAdminDashboard = useCallback(async () => {
-    setAdminLoading(true);
-    setAdminError('');
+  // Ambil Data Dashboard Admin/Guru + Daftar Soal + Kelas (+ User jika admin)
+  const fetchAdminDashboard = useCallback(
+    async (actorOverride = null, classIdOverride = undefined) => {
+      const actor = actorOverride || user;
+      if (!actor?.id || !isStaffRole(actor.role)) return;
+      const activeClassId = classIdOverride !== undefined ? classIdOverride : selectedClassId;
+      const headers = { 'x-user-id': String(actor.id) };
+      const dashQuery = activeClassId ? `?classId=${encodeURIComponent(activeClassId)}` : '';
+
+      setAdminLoading(true);
+      setAdminError('');
+      try {
+        const requests = [
+          fetch(`${API_URL}/admin/dashboard${dashQuery}`, { headers }),
+          fetch(`${API_URL}/admin/levels`, { headers }),
+          fetch(`${API_URL}/classes`, { headers }),
+        ];
+        if (actor.role === 'admin') {
+          requests.push(fetch(`${API_URL}/admin/users`, { headers }));
+        }
+
+        const responses = await Promise.all(requests);
+        const payloads = await Promise.all(responses.map((r) => r.json()));
+
+        if (!responses[0].ok) {
+          throw new Error(payloads[0].error || payloads[0].message || 'Gagal memuat dashboard.');
+        }
+        if (!responses[1].ok) {
+          throw new Error(payloads[1].error || payloads[1].message || 'Gagal memuat daftar soal.');
+        }
+        if (!responses[2].ok) {
+          throw new Error(payloads[2].error || payloads[2].message || 'Gagal memuat daftar kelas.');
+        }
+
+        setAdminData(payloads[0]);
+        setAdminLevels(payloads[1]);
+        setAdminClasses(payloads[2]);
+        if (actor.role === 'admin' && responses[3]?.ok) {
+          setAdminUsers(payloads[3]);
+        }
+      } catch (err) {
+        setAdminError(err.message || 'Gagal terhubung ke server API.');
+      } finally {
+        setAdminLoading(false);
+      }
+    },
+    [user, selectedClassId]
+  );
+
+  const staffHeaders = useCallback(
+    (extra = {}) => ({
+      ...(user?.id ? { 'x-user-id': String(user.id) } : {}),
+      ...extra,
+    }),
+    [user?.id]
+  );
+
+  const handleCreateClass = async (e) => {
+    e.preventDefault();
+    setClassNotice(null);
     try {
-      const [dashRes, levelsRes] = await Promise.all([
-        fetch(`${API_URL}/admin/dashboard`),
-        fetch(`${API_URL}/admin/levels`),
-      ]);
-      const [dashData, levelsData] = await Promise.all([dashRes.json(), levelsRes.json()]);
-      if (!dashRes.ok) throw new Error(dashData.error || dashData.message || 'Gagal memuat dashboard.');
-      if (!levelsRes.ok) throw new Error(levelsData.error || levelsData.message || 'Gagal memuat daftar soal.');
-      setAdminData(dashData);
-      setAdminLevels(levelsData);
+      const res = await fetch(`${API_URL}/classes`, {
+        method: 'POST',
+        headers: staffHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ name: newClassName }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.message || data.error || 'Gagal membuat kelas.');
+      setNewClassName('');
+      setClassNotice({
+        type: 'correct',
+        text: `Kelas "${data.name}" dibuat dengan kode ${data.join_code}.`,
+      });
+      await fetchAdminDashboard();
     } catch (err) {
-      setAdminError(err.message || 'Gagal terhubung ke server API.');
-    } finally {
-      setAdminLoading(false);
+      setClassNotice({ type: 'wrong', text: err.message || 'Gagal membuat kelas.' });
     }
-  }, []);
+  };
+
+  const handleDeleteClass = async (cls) => {
+    if (!window.confirm(`Hapus kelas "${cls.name}" (${cls.join_code})?`)) return;
+    try {
+      const res = await fetch(`${API_URL}/classes/${cls.id}`, {
+        method: 'DELETE',
+        headers: staffHeaders(),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.message || data.error || 'Gagal menghapus kelas.');
+      if (String(cls.id) === selectedClassId) setSelectedClassId('');
+      setClassNotice({ type: 'correct', text: `Kelas "${cls.name}" berhasil dihapus.` });
+      await fetchAdminDashboard(null, String(cls.id) === selectedClassId ? '' : undefined);
+    } catch (err) {
+      setClassNotice({ type: 'wrong', text: err.message || 'Gagal menghapus kelas.' });
+    }
+  };
+
+  const handleCopyCode = async (code) => {
+    try {
+      await navigator.clipboard?.writeText(code);
+      setCopiedCode(code);
+      setTimeout(() => setCopiedCode((prev) => (prev === code ? '' : prev)), 1600);
+    } catch {
+      // Abaikan jika clipboard tidak tersedia
+    }
+  };
+
+  const handleJoinClass = async (e) => {
+    e.preventDefault();
+    setJoinNotice(null);
+    try {
+      const res = await fetch(`${API_URL}/student/join-class`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userId: user.id, joinCode: joinCodeInput }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.message || data.error || 'Gagal bergabung ke kelas.');
+      setJoinCodeInput('');
+      setJoinNotice({ type: 'correct', text: data.message });
+      await fetchLevels(user.id);
+    } catch (err) {
+      setJoinNotice({ type: 'wrong', text: err.message || 'Gagal bergabung ke kelas.' });
+    }
+  };
+
+  const handleCreateUser = async (e) => {
+    e.preventDefault();
+    setUserNotice(null);
+    try {
+      const res = await fetch(`${API_URL}/admin/users`, {
+        method: 'POST',
+        headers: staffHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({
+          username: newUserUsername,
+          password: newUserPassword,
+          role: newUserRole,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.message || data.error || 'Gagal menambah user.');
+      setNewUserUsername('');
+      setNewUserPassword('');
+      setNewUserRole('student');
+      setUserNotice({
+        type: 'correct',
+        text: `Akun "${data.username}" (${data.role}) berhasil ditambahkan.`,
+      });
+      await fetchAdminDashboard();
+    } catch (err) {
+      setUserNotice({ type: 'wrong', text: err.message || 'Gagal menambah user.' });
+    }
+  };
+
+  const handleDeleteUser = async (u) => {
+    if (!window.confirm(`Hapus akun "${u.username}" (${u.role})?`)) return;
+    try {
+      const res = await fetch(`${API_URL}/admin/users/${u.id}`, {
+        method: 'DELETE',
+        headers: staffHeaders(),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.message || data.error || 'Gagal menghapus user.');
+      setUserNotice({ type: 'correct', text: `Akun "${u.username}" dihapus.` });
+      await fetchAdminDashboard();
+    } catch (err) {
+      setUserNotice({ type: 'wrong', text: err.message || 'Gagal menghapus user.' });
+    }
+  };
 
   const handleCardFieldChange = (index, field, value) => {
     setNewCards((prev) =>
@@ -307,7 +478,7 @@ export default function App() {
     try {
       const res = await fetch(`${API_URL}/admin/levels/${lvl.id}`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: staffHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({ title: nextTitle.trim() }),
       });
       const data = await res.json();
@@ -353,7 +524,7 @@ export default function App() {
 
       const res = await fetch(url, {
         method,
-        headers: { 'Content-Type': 'application/json' },
+        headers: staffHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify(payload),
       });
       const data = await res.json();
@@ -385,7 +556,10 @@ export default function App() {
   const handleDeleteQuestion = async (q) => {
     if (!window.confirm(`Hapus Soal ${q.question_number} (${q.target_equation})?`)) return;
     try {
-      const res = await fetch(`${API_URL}/admin/questions/${q.id}`, { method: 'DELETE' });
+      const res = await fetch(`${API_URL}/admin/questions/${q.id}`, {
+        method: 'DELETE',
+        headers: staffHeaders(),
+      });
       const data = await res.json();
       if (!res.ok) throw new Error(data.message || data.error || 'Gagal menghapus soal.');
       setQuestionNotice({
@@ -406,7 +580,10 @@ export default function App() {
       return;
     }
     try {
-      const res = await fetch(`${API_URL}/admin/levels/${lvl.id}`, { method: 'DELETE' });
+      const res = await fetch(`${API_URL}/admin/levels/${lvl.id}`, {
+        method: 'DELETE',
+        headers: staffHeaders(),
+      });
       const data = await res.json();
       if (!res.ok) throw new Error(data.message || data.error || 'Gagal menghapus soal.');
       setQuestionNotice({
@@ -425,21 +602,12 @@ export default function App() {
   // Muat data awal jika sesi login tersimpan
   useEffect(() => {
     if (!user?.id) return;
-    if (user.role === 'admin') {
-      fetchAdminDashboard();
+    if (isStaffRole(user.role)) {
+      fetchAdminDashboard(user);
       return;
     }
-    let active = true;
-    fetch(`${API_URL}/levels?userId=${user.id}`)
-      .then((res) => res.json())
-      .then((data) => {
-        if (active) setLevels(data);
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, [user?.id, user?.role, fetchAdminDashboard]);
+    fetchLevels(user.id).catch(() => {});
+  }, [user?.id, user?.role, fetchAdminDashboard, fetchLevels]);
 
   // 1. Fungsi Login
   const handleLogin = async (e) => {
@@ -455,9 +623,11 @@ export default function App() {
       if (!res.ok) return setLoginError(data.message || data.error || 'Gagal login.');
 
       setUser(data.user);
+      setSelectedClassId('');
+      setAdminTab('overview');
       localStorage.setItem('monsakun_user', JSON.stringify(data.user));
-      if (data.user.role === 'admin') {
-        await fetchAdminDashboard();
+      if (isStaffRole(data.user.role)) {
+        await fetchAdminDashboard(data.user, '');
         setView('admin');
       } else {
         await fetchLevels(data.user.id);
@@ -889,6 +1059,11 @@ export default function App() {
       return 'badge muted';
     };
 
+    const isAdmin = user?.role === 'admin';
+    const csvExportUrl = `${API_URL}/admin/export-csv?userId=${user?.id ?? ''}${
+      selectedClassId ? `&classId=${encodeURIComponent(selectedClassId)}` : ''
+    }`;
+
     return (
       <div className="admin-shell">
         <aside className="admin-sidebar">
@@ -900,17 +1075,27 @@ export default function App() {
             </span>
             <div>
               <strong className="sidebar-brand-name">MONSAKUN</strong>
-              <span className="sidebar-brand-role">Panel Admin</span>
+              <span className="sidebar-brand-role">
+                {isAdmin ? 'Panel Admin' : 'Panel Guru'}
+              </span>
             </div>
           </div>
 
-          <nav className="sidebar-nav" aria-label="Menu admin">
+          <nav className="sidebar-nav" aria-label="Menu panel">
             <button
               type="button"
               className={`sidebar-nav-item ${adminTab === 'overview' ? 'active' : ''}`}
               onClick={() => setAdminTab('overview')}
             >
               Ringkasan
+            </button>
+            <button
+              type="button"
+              className={`sidebar-nav-item ${adminTab === 'classes' ? 'active' : ''}`}
+              onClick={() => setAdminTab('classes')}
+            >
+              <span>Kelas</span>
+              <span className="sidebar-count">{adminClasses.length}</span>
             </button>
             <button
               type="button"
@@ -927,10 +1112,22 @@ export default function App() {
             >
               <span>Analitik &amp; Nilai</span>
             </button>
+            {isAdmin && (
+              <button
+                type="button"
+                className={`sidebar-nav-item ${adminTab === 'users' ? 'active' : ''}`}
+                onClick={() => setAdminTab('users')}
+              >
+                <span>Kelola User</span>
+                <span className="sidebar-count">{adminUsers.length}</span>
+              </button>
+            )}
           </nav>
 
           <div className="sidebar-footer">
-            <span className="sidebar-user">{user?.username}</span>
+            <span className="sidebar-user">
+              {user?.username} ({isAdmin ? 'Admin' : 'Guru'})
+            </span>
             <button
               type="button"
               onClick={async () => {
@@ -953,22 +1150,49 @@ export default function App() {
               <h2>
                 {adminTab === 'overview'
                   ? 'Ringkasan Siswa'
+                  : adminTab === 'classes'
+                  ? 'Kelola Kelas'
                   : adminTab === 'questions'
                   ? 'Kelola Soal'
+                  : adminTab === 'users'
+                  ? 'Kelola User'
                   : 'Analitik & Nilai'}
               </h2>
               <p className="admin-subtitle">
                 {adminTab === 'overview'
                   ? 'Ketuntasan dan pemantauan progres siswa'
+                  : adminTab === 'classes'
+                  ? 'Buat kelas baru dan bagikan kode kelas agar siswa bisa bergabung'
                   : adminTab === 'questions'
-                  ? 'Tambah level soal cerita baru beserta kartu kalimatnya'
+                  ? 'Tambah atau ubah soal cerita beserta kartu kalimatnya'
+                  : adminTab === 'users'
+                  ? 'Tambah atau hapus akun siswa, guru, dan admin'
                   : 'Distribusi hasil belajar, rekap nilai, dan ekspor CSV'}
               </p>
             </div>
             <div className="admin-header-actions">
+              {(adminTab === 'overview' || adminTab === 'analytics') && adminClasses.length > 0 && (
+                <select
+                  aria-label="Filter kelas"
+                  className="class-filter-select"
+                  value={selectedClassId}
+                  onChange={(e) => {
+                    const nextId = e.target.value;
+                    setSelectedClassId(nextId);
+                    fetchAdminDashboard(null, nextId);
+                  }}
+                >
+                  <option value="">{isAdmin ? 'Semua Siswa' : 'Semua Kelas Saya'}</option>
+                  {adminClasses.map((cls) => (
+                    <option key={cls.id} value={String(cls.id)}>
+                      {cls.name} ({cls.join_code})
+                    </option>
+                  ))}
+                </select>
+              )}
               {adminTab === 'analytics' && (
                 <a
-                  href={`${API_URL}/admin/export-csv`}
+                  href={csvExportUrl}
                   download="nilai-monsakun.csv"
                   className="btn-primary btn-link"
                 >
@@ -977,7 +1201,7 @@ export default function App() {
               )}
               <button
                 type="button"
-                onClick={fetchAdminDashboard}
+                onClick={() => fetchAdminDashboard()}
                 className="btn-secondary"
                 disabled={adminLoading}
               >
@@ -1096,6 +1320,171 @@ export default function App() {
                           </tr>
                         ))
                       )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </>
+          ) : adminTab === 'classes' ? (
+            <>
+              <div className="card-box">
+                <h3 className="section-title">Buat Kelas Baru</h3>
+                <form className="inline-create-form" onSubmit={handleCreateClass}>
+                  <div className="form-field">
+                    <label htmlFor="new-class-name">Nama kelas</label>
+                    <input
+                      id="new-class-name"
+                      type="text"
+                      placeholder="Contoh: Kelas 2B — Matematika"
+                      value={newClassName}
+                      onChange={(e) => setNewClassName(e.target.value)}
+                      required
+                    />
+                  </div>
+                  <button type="submit" className="btn-primary">
+                    Buat Kelas
+                  </button>
+                </form>
+                {classNotice && (
+                  <div className={`feedback-box ${classNotice.type}`}>{classNotice.text}</div>
+                )}
+              </div>
+
+              <div className="card-box">
+                <h3 className="section-title">
+                  Daftar Kelas ({adminClasses.length})
+                </h3>
+                {adminClasses.length === 0 ? (
+                  <p className="admin-subtitle">
+                    Belum ada kelas. Buat kelas di atas untuk mendapatkan kode gabung siswa.
+                  </p>
+                ) : (
+                  <div className="class-grid">
+                    {adminClasses.map((cls) => (
+                      <div key={cls.id} className="class-card">
+                        <div className="class-card-top">
+                          <div>
+                            <strong className="class-card-title">{cls.name}</strong>
+                            <span className="level-stat-meta">
+                              {cls.student_count} siswa
+                              {isAdmin ? ` · Guru: ${cls.teacher_name}` : ''}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            className="btn-secondary btn-compact"
+                            onClick={() => handleDeleteClass(cls)}
+                          >
+                            Hapus
+                          </button>
+                        </div>
+                        <div className="class-code-box">
+                          <span className="class-code-value">{cls.join_code}</span>
+                          <button
+                            type="button"
+                            className="btn-secondary btn-compact"
+                            onClick={() => handleCopyCode(cls.join_code)}
+                          >
+                            {copiedCode === cls.join_code ? 'Tersalin' : 'Salin Kode'}
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </>
+          ) : adminTab === 'users' && isAdmin ? (
+            <>
+              <div className="card-box">
+                <h3 className="section-title">Tambah Akun Baru</h3>
+                <form className="inline-create-form" onSubmit={handleCreateUser}>
+                  <div className="form-field">
+                    <label htmlFor="u-username">Username</label>
+                    <input
+                      id="u-username"
+                      type="text"
+                      placeholder="Contoh: guru2 atau siswa2"
+                      value={newUserUsername}
+                      onChange={(e) => setNewUserUsername(e.target.value)}
+                      required
+                    />
+                  </div>
+                  <div className="form-field">
+                    <label htmlFor="u-password">Password</label>
+                    <input
+                      id="u-password"
+                      type="text"
+                      placeholder="Password awal"
+                      value={newUserPassword}
+                      onChange={(e) => setNewUserPassword(e.target.value)}
+                      required
+                    />
+                  </div>
+                  <div className="form-field">
+                    <label htmlFor="u-role">Role</label>
+                    <select
+                      id="u-role"
+                      className="form-select"
+                      value={newUserRole}
+                      onChange={(e) => setNewUserRole(e.target.value)}
+                    >
+                      <option value="student">Siswa (student)</option>
+                      <option value="teacher">Guru (teacher)</option>
+                      <option value="admin">Admin (admin)</option>
+                    </select>
+                  </div>
+                  <button type="submit" className="btn-primary">
+                    Tambah User
+                  </button>
+                </form>
+                {userNotice && (
+                  <div className={`feedback-box ${userNotice.type}`}>{userNotice.text}</div>
+                )}
+              </div>
+
+              <div className="card-box">
+                <h3 className="section-title">Daftar Akun ({adminUsers.length})</h3>
+                <div className="table-wrap">
+                  <table className="admin-table">
+                    <thead>
+                      <tr>
+                        <th>ID</th>
+                        <th>Username</th>
+                        <th>Role</th>
+                        <th className="num-col">Aksi</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {adminUsers.map((u) => (
+                        <tr key={u.id}>
+                          <td>{u.id}</td>
+                          <td><strong>{u.username}</strong></td>
+                          <td>
+                            <span
+                              className={
+                                u.role === 'admin'
+                                  ? 'badge'
+                                  : u.role === 'teacher'
+                                  ? 'badge warning'
+                                  : 'badge muted'
+                              }
+                            >
+                              {u.role}
+                            </span>
+                          </td>
+                          <td className="num-col">
+                            <button
+                              type="button"
+                              className="btn-secondary btn-compact"
+                              disabled={u.id === user?.id}
+                              onClick={() => handleDeleteUser(u)}
+                            >
+                              Hapus
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
                     </tbody>
                   </table>
                 </div>
@@ -1296,7 +1685,16 @@ export default function App() {
 
               {/* DAFTAR SOAL TERSEDIA */}
               <div className="card-box">
-                <h3 className="section-title">Daftar Level &amp; Soal ({adminLevels.length} level)</h3>
+                <h3 className="section-title">
+                  {isAdmin
+                    ? `Daftar Level & Soal (${adminLevels.length} level)`
+                    : `Soal Buatan Saya (${adminLevels.length} level)`}
+                </h3>
+                {adminLevels.length === 0 ? (
+                  <p className="admin-subtitle">
+                    Belum ada soal buatanmu. Tambahkan level &amp; soal baru lewat form di atas.
+                  </p>
+                ) : (
                 <div className="admin-levels-list">
                   {adminLevels.map((lvl) => {
                     const questions = lvl.questions ?? [];
@@ -1317,6 +1715,11 @@ export default function App() {
                               {isCollapsed ? '▸' : '▾'}
                             </span>
                             <span className="badge">Level {lvl.level_number}</span>
+                            {isAdmin && (
+                              <span className={lvl.is_main ? 'badge success' : 'badge warning'}>
+                                {lvl.is_main ? 'Soal Utama' : `Guru: ${lvl.creator_name || '-'}`}
+                              </span>
+                            )}
                             <strong className="admin-level-title">{lvl.title}</strong>
                             <span className="level-stat-meta">
                               {questions.length}/10 soal
@@ -1371,6 +1774,7 @@ export default function App() {
                     );
                   })}
                 </div>
+                )}
               </div>
             </>
           ) : (
@@ -1459,7 +1863,7 @@ export default function App() {
                     </p>
                   </div>
                   <a
-                    href={`${API_URL}/admin/export-csv`}
+                    href={csvExportUrl}
                     download="nilai-monsakun.csv"
                     className="btn-secondary btn-compact btn-link"
                   >
@@ -1522,7 +1926,7 @@ export default function App() {
         <header className="top-bar">
           <h2>Halo, {user?.username}</h2>
           <div className="admin-header-actions">
-            {user?.role === 'admin' && (
+            {isStaffRole(user?.role) && (
               <button
                 type="button"
                 onClick={() => {
@@ -1531,7 +1935,7 @@ export default function App() {
                 }}
                 className="btn-secondary"
               >
-                Kembali ke Admin
+                {user?.role === 'admin' ? 'Kembali ke Admin' : 'Kembali ke Panel Guru'}
               </button>
             )}
             <button type="button" onClick={handleLogout} className="btn-secondary">
@@ -1539,6 +1943,41 @@ export default function App() {
             </button>
           </div>
         </header>
+
+        {user?.role === 'student' && (
+          <div className="card-box join-class-panel">
+            <h3 className="section-title">Kelas Saya</h3>
+            <form className="join-class-row" onSubmit={handleJoinClass}>
+              <input
+                type="text"
+                className="join-class-input"
+                placeholder="KODE KELAS"
+                maxLength={12}
+                value={joinCodeInput}
+                onChange={(e) => setJoinCodeInput(e.target.value.toUpperCase())}
+                required
+              />
+              <button type="submit" className="btn-primary">
+                Gabung Kelas
+              </button>
+            </form>
+            {joinNotice && (
+              <div className={`feedback-box ${joinNotice.type}`}>{joinNotice.text}</div>
+            )}
+            {studentClasses.length > 0 && (
+              <div className="joined-classes-list">
+                {studentClasses.map((cls) => (
+                  <div key={cls.id} className="joined-class-chip">
+                    <strong>{cls.name}</strong>
+                    <span>
+                      · {cls.join_code} · Guru: {cls.teacher_name}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
 
         <h3 className="page-section-title">Pilih Level Permainan</h3>
         <div className="level-grid">
@@ -1615,7 +2054,7 @@ export default function App() {
           >
             &larr; Kembali ke Level
           </button>
-          {user?.role === 'admin' && (
+          {isStaffRole(user?.role) && (
             <button
               type="button"
               onClick={() => {
@@ -1625,7 +2064,7 @@ export default function App() {
               }}
               className="btn-secondary"
             >
-              Panel Admin
+              {user?.role === 'admin' ? 'Panel Admin' : 'Panel Guru'}
             </button>
           )}
         </div>

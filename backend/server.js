@@ -1,4 +1,5 @@
 require('dotenv').config();
+const crypto = require('crypto');
 const express = require('express');
 const cors = require('cors');
 const mysql = require('mysql2/promise');
@@ -8,6 +9,7 @@ app.use(cors());
 app.use(express.json());
 
 const MAX_QUESTIONS_PER_LEVEL = 10;
+const JOIN_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
 // Koneksi Pool ke MySQL Laragon
 const pool = mysql.createPool({
@@ -18,6 +20,98 @@ const pool = mysql.createPool({
   waitForConnections: true,
   connectionLimit: 10,
 });
+
+function generateJoinCode(length = 6) {
+  const bytes = crypto.randomBytes(length);
+  let out = '';
+  for (let i = 0; i < length; i += 1) {
+    out += JOIN_CODE_ALPHABET[bytes[i] % JOIN_CODE_ALPHABET.length];
+  }
+  return out;
+}
+
+// Pastikan skema role teacher & tabel kelas tersedia saat MySQL aktif
+async function ensureTeacherAndClassSchema() {
+  try {
+    await pool.query(
+      "ALTER TABLE users MODIFY COLUMN role ENUM('student', 'teacher', 'admin') NOT NULL DEFAULT 'student'"
+    );
+    const [cbCol] = await pool.query("SHOW COLUMNS FROM levels LIKE 'created_by'");
+    if (cbCol.length === 0) {
+      await pool.query('ALTER TABLE levels ADD COLUMN created_by INT NULL AFTER target_equation');
+      await pool.query('ALTER TABLE levels ADD INDEX idx_levels_created_by (created_by)');
+    }
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS classes (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        teacher_id INT NOT NULL,
+        name VARCHAR(100) NOT NULL,
+        join_code VARCHAR(12) NOT NULL UNIQUE,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        INDEX idx_classes_teacher (teacher_id)
+      )
+    `);
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS class_members (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        class_id INT NOT NULL,
+        student_id INT NOT NULL,
+        joined_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE KEY uq_class_student (class_id, student_id),
+        INDEX idx_cm_student (student_id)
+      )
+    `);
+
+    const [guruRows] = await pool.query("SELECT id FROM users WHERE username = 'guru1'");
+    let guruId;
+    if (guruRows.length === 0) {
+      const [res] = await pool.query(
+        "INSERT INTO users (username, password, role) VALUES ('guru1', 'guru123', 'teacher')"
+      );
+      guruId = res.insertId;
+    } else {
+      guruId = guruRows[0].id;
+    }
+
+    const [clsRows] = await pool.query('SELECT id FROM classes WHERE teacher_id = ? LIMIT 1', [
+      guruId,
+    ]);
+    if (clsRows.length === 0) {
+      await pool.query(
+        "INSERT IGNORE INTO classes (teacher_id, name, join_code) VALUES (?, 'Kelas 1A', 'MONSA1')",
+        [guruId]
+      );
+    }
+  } catch (err) {
+    console.warn('Lewati inisialisasi skema otomatis (MySQL belum aktif):', err.code || err.message);
+  }
+}
+
+// shortcut: role check uses x-user-id header / userId query without signed JWT; replace with JWT verification before production
+function requireRole(...allowedRoles) {
+  return async (req, res, next) => {
+    const rawId = req.headers['x-user-id'] || req.query.userId;
+    const actorId = Number(rawId);
+    if (!Number.isInteger(actorId) || actorId <= 0) {
+      return res.status(401).json({ message: 'Autentikasi diperlukan.' });
+    }
+    try {
+      const [rows] = await pool.query('SELECT id, username, role FROM users WHERE id = ?', [
+        actorId,
+      ]);
+      if (rows.length === 0) {
+        return res.status(401).json({ message: 'Akun tidak ditemukan.' });
+      }
+      if (!allowedRoles.includes(rows[0].role)) {
+        return res.status(403).json({ message: 'Akses ditolak untuk peran ini.' });
+      }
+      req.actor = rows[0];
+      return next();
+    } catch (err) {
+      return res.status(500).json({ error: err.message });
+    }
+  };
+}
 
 function validateAndNormalizeCards(cards) {
   const validRoles = new Set(['INITIAL', 'CHANGE', 'QUESTION']);
@@ -108,15 +202,40 @@ app.post('/api/login', async (req, res) => {
 
 // 2. ENDPOINT DAFTAR LEVEL & PROGRES USER
 app.get('/api/levels', async (req, res) => {
-  const { userId } = req.query;
+  const userId = Number(req.query.userId);
   try {
+    let userRole = 'student';
+    if (Number.isInteger(userId) && userId > 0) {
+      const [uRows] = await pool.query('SELECT role FROM users WHERE id = ?', [userId]);
+      if (uRows.length > 0) userRole = uRows[0].role;
+    }
+
+    let levelsQuery = 'SELECT * FROM levels ORDER BY level_number ASC';
+    let levelsParams = [];
+    if (userRole === 'teacher') {
+      // Guru hanya melihat soal/level yang dia buat sendiri
+      levelsQuery = 'SELECT * FROM levels WHERE created_by = ? ORDER BY level_number ASC';
+      levelsParams = [userId];
+    } else if (userRole === 'student') {
+      // Siswa melihat soal utama (created_by IS NULL) + soal dari guru kelas yang diikuti
+      levelsQuery = `
+        SELECT DISTINCT l.*
+        FROM levels l
+        LEFT JOIN classes c ON c.teacher_id = l.created_by
+        LEFT JOIN class_members cm ON cm.class_id = c.id AND cm.student_id = ?
+        WHERE l.created_by IS NULL OR cm.student_id IS NOT NULL
+        ORDER BY l.level_number ASC
+      `;
+      levelsParams = [Number.isInteger(userId) ? userId : 0];
+    }
+
     const [[levelsRows], [questionCounts], [progressRows], [qProgressRows]] = await Promise.all([
-      pool.query('SELECT * FROM levels ORDER BY level_number ASC'),
+      pool.query(levelsQuery, levelsParams),
       pool.query('SELECT level_id, COUNT(*) AS total FROM questions GROUP BY level_id'),
-      pool.query('SELECT level_id, is_completed FROM user_progress WHERE user_id = ?', [userId]),
+      pool.query('SELECT level_id, is_completed FROM user_progress WHERE user_id = ?', [userId || 0]),
       pool.query(
         'SELECT level_id, COUNT(*) AS done FROM user_question_progress WHERE user_id = ? AND is_completed = 1 GROUP BY level_id',
-        [userId]
+        [userId || 0]
       ),
     ]);
 
@@ -322,7 +441,6 @@ app.post('/api/levels/:id/check', async (req, res) => {
       });
     }
 
-    // Simpan progres soal & sinkronkan progres level
     let progressSummary = { levelCompleted: false, completedQuestions: 0, totalQuestions: 0 };
     if (userId) {
       await pool.query(
@@ -347,15 +465,241 @@ app.post('/api/levels/:id/check', async (req, res) => {
   }
 });
 
-// Helper bersama untuk menghitung data dashboard & analitik nilai
-async function buildAdminDashboardData() {
-  const [[studentRows], [levelRows], [questionRows], [qProgressRows]] = await Promise.all([
-    pool.query("SELECT id, username FROM users WHERE role = 'student' ORDER BY id ASC"),
-    pool.query('SELECT id, level_number, title, target_equation FROM levels ORDER BY level_number ASC'),
-    pool.query('SELECT id, level_id, question_number, target_equation FROM questions ORDER BY level_id ASC, question_number ASC'),
-    pool.query('SELECT user_id, level_id, question_id, is_completed, attempts, completed_at FROM user_question_progress'),
+// 5. ENDPOINT KELAS (TEACHER BUAT KELAS, STUDENT JOIN VIA KODE)
+app.get('/api/classes', requireRole('teacher', 'admin'), async (req, res) => {
+  try {
+    const isTeacher = req.actor.role === 'teacher';
+    const [rows] = await pool.query(
+      `SELECT
+         c.id,
+         c.teacher_id,
+         u.username AS teacher_name,
+         c.name,
+         c.join_code,
+         c.created_at,
+         COUNT(cm.student_id) AS student_count
+       FROM classes c
+       JOIN users u ON u.id = c.teacher_id
+       LEFT JOIN class_members cm ON cm.class_id = c.id
+       ${isTeacher ? 'WHERE c.teacher_id = ?' : ''}
+       GROUP BY c.id
+       ORDER BY c.created_at DESC, c.id DESC`,
+      isTeacher ? [req.actor.id] : []
+    );
+    res.json(rows);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/classes', requireRole('teacher', 'admin'), async (req, res) => {
+  const cleanName = String(req.body.name || '').trim();
+  if (!cleanName) {
+    return res.status(400).json({ message: 'Nama kelas wajib diisi.' });
+  }
+
+  try {
+    let joinCode = '';
+    for (let attempt = 0; attempt < 8; attempt += 1) {
+      const candidate = generateJoinCode(6);
+      const [exists] = await pool.query('SELECT id FROM classes WHERE join_code = ?', [candidate]);
+      if (exists.length === 0) {
+        joinCode = candidate;
+        break;
+      }
+    }
+    if (!joinCode) {
+      return res.status(500).json({ message: 'Gagal membuat kode kelas unik. Coba lagi.' });
+    }
+
+    const [result] = await pool.query(
+      'INSERT INTO classes (teacher_id, name, join_code) VALUES (?, ?, ?)',
+      [req.actor.id, cleanName, joinCode]
+    );
+    res.status(201).json({
+      id: result.insertId,
+      teacher_id: req.actor.id,
+      teacher_name: req.actor.username,
+      name: cleanName,
+      join_code: joinCode,
+      student_count: 0,
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.delete('/api/classes/:id', requireRole('teacher', 'admin'), async (req, res) => {
+  const { id } = req.params;
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    const [clsRows] = await conn.query('SELECT * FROM classes WHERE id = ?', [id]);
+    if (clsRows.length === 0) {
+      await conn.rollback();
+      return res.status(404).json({ message: 'Kelas tidak ditemukan.' });
+    }
+    if (req.actor.role === 'teacher' && clsRows[0].teacher_id !== req.actor.id) {
+      await conn.rollback();
+      return res.status(403).json({ message: 'Kamu hanya bisa menghapus kelas milikmu sendiri.' });
+    }
+
+    await conn.query('DELETE FROM class_members WHERE class_id = ?', [id]);
+    await conn.query('DELETE FROM classes WHERE id = ?', [id]);
+    await conn.commit();
+    res.json({ deleted: true });
+  } catch (err) {
+    await conn.rollback();
+    res.status(500).json({ error: err.message });
+  } finally {
+    conn.release();
+  }
+});
+
+app.get('/api/student/classes', async (req, res) => {
+  const studentId = Number(req.query.userId);
+  if (!Number.isInteger(studentId) || studentId <= 0) {
+    return res.json([]);
+  }
+  try {
+    const [rows] = await pool.query(
+      `SELECT
+         c.id,
+         c.name,
+         c.join_code,
+         u.username AS teacher_name,
+         cm.joined_at
+       FROM class_members cm
+       JOIN classes c ON c.id = cm.class_id
+       JOIN users u ON u.id = c.teacher_id
+       WHERE cm.student_id = ?
+       ORDER BY cm.joined_at DESC`,
+      [studentId]
+    );
+    res.json(rows);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/student/join-class', async (req, res) => {
+  const studentId = Number(req.body.userId);
+  const cleanCode = String(req.body.joinCode || '').trim().toUpperCase();
+
+  if (!Number.isInteger(studentId) || studentId <= 0) {
+    return res.status(400).json({ message: 'Akun siswa tidak valid.' });
+  }
+  if (!cleanCode) {
+    return res.status(400).json({ message: 'Masukkan kode kelas terlebih dahulu.' });
+  }
+
+  try {
+    const [clsRows] = await pool.query(
+      `SELECT c.id, c.name, c.join_code, u.username AS teacher_name
+       FROM classes c
+       JOIN users u ON u.id = c.teacher_id
+       WHERE UPPER(c.join_code) = ?`,
+      [cleanCode]
+    );
+    if (clsRows.length === 0) {
+      return res.status(404).json({ message: `Kode kelas "${cleanCode}" tidak ditemukan.` });
+    }
+    const cls = clsRows[0];
+
+    const [already] = await pool.query(
+      'SELECT id FROM class_members WHERE class_id = ? AND student_id = ?',
+      [cls.id, studentId]
+    );
+    if (already.length > 0) {
+      return res.json({
+        alreadyJoined: true,
+        message: `Kamu sudah tergabung di ${cls.name}.`,
+        classItem: cls,
+      });
+    }
+
+    await pool.query('INSERT INTO class_members (class_id, student_id) VALUES (?, ?)', [
+      cls.id,
+      studentId,
+    ]);
+    res.status(201).json({
+      alreadyJoined: false,
+      message: `Berhasil bergabung ke ${cls.name} (Guru: ${cls.teacher_name}).`,
+      classItem: cls,
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Helper bersama untuk menghitung data dashboard & analitik nilai (mendukung filter kelas / scope guru)
+async function buildAdminDashboardData(actor, classIdParam) {
+  const classId = Number(classIdParam);
+  const hasClassFilter = Number.isInteger(classId) && classId > 0;
+
+  let studentRows = [];
+  if (actor.role === 'teacher') {
+    if (hasClassFilter) {
+      const [rows] = await pool.query(
+        `SELECT DISTINCT u.id, u.username
+         FROM users u
+         JOIN class_members cm ON cm.student_id = u.id
+         JOIN classes c ON c.id = cm.class_id
+         WHERE u.role = 'student' AND c.teacher_id = ? AND c.id = ?
+         ORDER BY u.id ASC`,
+        [actor.id, classId]
+      );
+      studentRows = rows;
+    } else {
+      const [rows] = await pool.query(
+        `SELECT DISTINCT u.id, u.username
+         FROM users u
+         JOIN class_members cm ON cm.student_id = u.id
+         JOIN classes c ON c.id = cm.class_id
+         WHERE u.role = 'student' AND c.teacher_id = ?
+         ORDER BY u.id ASC`,
+        [actor.id]
+      );
+      studentRows = rows;
+    }
+  } else if (hasClassFilter) {
+    const [rows] = await pool.query(
+      `SELECT DISTINCT u.id, u.username
+       FROM users u
+       JOIN class_members cm ON cm.student_id = u.id
+       WHERE u.role = 'student' AND cm.class_id = ?
+       ORDER BY u.id ASC`,
+      [classId]
+    );
+    studentRows = rows;
+  } else {
+    const [rows] = await pool.query(
+      "SELECT id, username FROM users WHERE role = 'student' ORDER BY id ASC"
+    );
+    studentRows = rows;
+  }
+
+  const isTeacher = actor.role === 'teacher';
+  const [[levelRows], [allQuestionRows], [qProgressRows]] = await Promise.all([
+    isTeacher
+      ? pool.query(
+          'SELECT id, level_number, title, target_equation, created_by FROM levels WHERE created_by = ? ORDER BY level_number ASC',
+          [actor.id]
+        )
+      : pool.query(
+          'SELECT id, level_number, title, target_equation, created_by FROM levels ORDER BY level_number ASC'
+        ),
+    pool.query(
+      'SELECT id, level_id, question_number, target_equation FROM questions ORDER BY level_id ASC, question_number ASC'
+    ),
+    pool.query(
+      'SELECT user_id, level_id, question_id, is_completed, attempts, completed_at FROM user_question_progress'
+    ),
   ]);
 
+  const allowedLevelIds = new Set(levelRows.map((l) => l.id));
+  const questionRows = allQuestionRows.filter((q) => allowedLevelIds.has(q.level_id));
+  const allowedStudentIds = new Set(studentRows.map((s) => s.id));
   const totalLevels = levelRows.length;
   const totalQuestions = questionRows.length;
   const questionsPerLevel = {};
@@ -366,6 +710,7 @@ async function buildAdminDashboardData() {
   const progressByUser = {};
   const progressByLevel = {};
   for (const row of qProgressRows) {
+    if (!allowedStudentIds.has(row.user_id) || !allowedLevelIds.has(row.level_id)) continue;
     if (!progressByUser[row.user_id]) progressByUser[row.user_id] = [];
     progressByUser[row.user_id].push(row);
 
@@ -532,20 +877,19 @@ function escapeCsvCell(value) {
   return str;
 }
 
-// 5. ENDPOINT DASHBOARD ADMIN & EKSPOR NILAI CSV
-// shortcut: no JWT/session check on admin route, add auth middleware when moving to production
-app.get('/api/admin/dashboard', async (req, res) => {
+// 6. ENDPOINT DASHBOARD & EKSPOR NILAI CSV (TEACHER & ADMIN)
+app.get('/api/admin/dashboard', requireRole('teacher', 'admin'), async (req, res) => {
   try {
-    const data = await buildAdminDashboardData();
+    const data = await buildAdminDashboardData(req.actor, req.query.classId);
     res.json(data);
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
 });
 
-app.get('/api/admin/export-csv', async (req, res) => {
+app.get('/api/admin/export-csv', requireRole('teacher', 'admin'), async (req, res) => {
   try {
-    const { students } = await buildAdminDashboardData();
+    const { students } = await buildAdminDashboardData(req.actor, req.query.classId);
     const header = [
       'No',
       'Username',
@@ -590,11 +934,19 @@ app.get('/api/admin/export-csv', async (req, res) => {
   }
 });
 
-// 6. ENDPOINT ADMIN KELOLA SOAL (LEVEL, PERTANYAAN 1..10, & KARTU)
-app.get('/api/admin/levels', async (req, res) => {
+// 7. ENDPOINT KELOLA SOAL (GURU HANYA SOAL BUATANNYA; SOAL UTAMA KHUSUS ADMIN)
+app.get('/api/admin/levels', requireRole('teacher', 'admin'), async (req, res) => {
   try {
+    const isTeacher = req.actor.role === 'teacher';
     const [[levelRows], [questionRows], [cardRows]] = await Promise.all([
-      pool.query('SELECT * FROM levels ORDER BY level_number ASC'),
+      pool.query(
+        `SELECT l.*, u.username AS creator_name
+         FROM levels l
+         LEFT JOIN users u ON u.id = l.created_by
+         ${isTeacher ? 'WHERE l.created_by = ?' : ''}
+         ORDER BY l.level_number ASC`,
+        isTeacher ? [req.actor.id] : []
+      ),
       pool.query('SELECT * FROM questions ORDER BY level_id ASC, question_number ASC'),
       pool.query('SELECT * FROM cards ORDER BY question_id ASC, id ASC'),
     ]);
@@ -617,6 +969,7 @@ app.get('/api/admin/levels', async (req, res) => {
     res.json(
       levelRows.map((lvl) => ({
         ...lvl,
+        is_main: lvl.created_by === null,
         questions: questionsByLevel[lvl.id] || [],
       }))
     );
@@ -625,8 +978,7 @@ app.get('/api/admin/levels', async (req, res) => {
   }
 });
 
-// Buat level baru sekaligus soal pertamanya
-app.post('/api/admin/levels', async (req, res) => {
+app.post('/api/admin/levels', requireRole('teacher', 'admin'), async (req, res) => {
   const { title, instruction, target_equation, cards } = req.body;
   const cleanTitle = String(title || '').trim();
   const cleanInstruction = String(instruction || '').trim();
@@ -640,6 +992,7 @@ app.post('/api/admin/levels', async (req, res) => {
     return res.status(400).json({ message: validated.error });
   }
 
+  const createdBy = req.actor.role === 'teacher' ? req.actor.id : null;
   const conn = await pool.getConnection();
   try {
     await conn.beginTransaction();
@@ -647,8 +1000,8 @@ app.post('/api/admin/levels', async (req, res) => {
     const nextLevelNumber = Number(maxRow.maxNum) + 1;
 
     const [levelResult] = await conn.query(
-      'INSERT INTO levels (level_number, title, instruction, target_equation) VALUES (?, ?, ?, ?)',
-      [nextLevelNumber, cleanTitle, cleanInstruction, cleanEquation]
+      'INSERT INTO levels (level_number, title, instruction, target_equation, created_by) VALUES (?, ?, ?, ?, ?)',
+      [nextLevelNumber, cleanTitle, cleanInstruction, cleanEquation, createdBy]
     );
     const newLevelId = levelResult.insertId;
 
@@ -680,8 +1033,7 @@ app.post('/api/admin/levels', async (req, res) => {
   }
 });
 
-// Tambah soal ke level yang sudah ada (maks 10 soal per level)
-app.post('/api/admin/levels/:id/questions', async (req, res) => {
+app.post('/api/admin/levels/:id/questions', requireRole('teacher', 'admin'), async (req, res) => {
   const { id } = req.params;
   const { instruction, target_equation, cards } = req.body;
   const cleanInstruction = String(instruction || '').trim();
@@ -702,6 +1054,10 @@ app.post('/api/admin/levels/:id/questions', async (req, res) => {
     if (lvlRows.length === 0) {
       await conn.rollback();
       return res.status(404).json({ message: 'Level tidak ditemukan.' });
+    }
+    if (req.actor.role === 'teacher' && lvlRows[0].created_by !== req.actor.id) {
+      await conn.rollback();
+      return res.status(403).json({ message: 'Kamu hanya bisa menambah soal di level buatanmu sendiri.' });
     }
 
     const [[countRow]] = await conn.query(
@@ -743,24 +1099,28 @@ app.post('/api/admin/levels/:id/questions', async (req, res) => {
   }
 });
 
-app.put('/api/admin/levels/:id', async (req, res) => {
+app.put('/api/admin/levels/:id', requireRole('teacher', 'admin'), async (req, res) => {
   const { id } = req.params;
   const cleanTitle = String(req.body.title || '').trim();
   if (!cleanTitle) {
     return res.status(400).json({ message: 'Judul level wajib diisi.' });
   }
   try {
-    const [result] = await pool.query('UPDATE levels SET title = ? WHERE id = ?', [cleanTitle, id]);
-    if (result.affectedRows === 0) {
+    const [lvlRows] = await pool.query('SELECT created_by FROM levels WHERE id = ?', [id]);
+    if (lvlRows.length === 0) {
       return res.status(404).json({ message: 'Level tidak ditemukan.' });
     }
+    if (req.actor.role === 'teacher' && lvlRows[0].created_by !== req.actor.id) {
+      return res.status(403).json({ message: 'Kamu hanya bisa mengubah level buatanmu sendiri.' });
+    }
+    await pool.query('UPDATE levels SET title = ? WHERE id = ?', [cleanTitle, id]);
     res.json({ id: Number(id), title: cleanTitle });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
 });
 
-app.put('/api/admin/questions/:id', async (req, res) => {
+app.put('/api/admin/questions/:id', requireRole('teacher', 'admin'), async (req, res) => {
   const { id } = req.params;
   const { instruction, target_equation, cards } = req.body;
   const cleanInstruction = String(instruction || '').trim();
@@ -777,12 +1137,19 @@ app.put('/api/admin/questions/:id', async (req, res) => {
   const conn = await pool.getConnection();
   try {
     await conn.beginTransaction();
-    const [qRows] = await conn.query('SELECT * FROM questions WHERE id = ?', [id]);
+    const [qRows] = await conn.query(
+      'SELECT q.*, l.created_by FROM questions q JOIN levels l ON l.id = q.level_id WHERE q.id = ?',
+      [id]
+    );
     if (qRows.length === 0) {
       await conn.rollback();
       return res.status(404).json({ message: 'Soal tidak ditemukan.' });
     }
     const q = qRows[0];
+    if (req.actor.role === 'teacher' && q.created_by !== req.actor.id) {
+      await conn.rollback();
+      return res.status(403).json({ message: 'Kamu hanya bisa mengedit soal buatanmu sendiri.' });
+    }
 
     await conn.query(
       'UPDATE questions SET instruction = ?, target_equation = ? WHERE id = ?',
@@ -828,18 +1195,27 @@ app.put('/api/admin/questions/:id', async (req, res) => {
   }
 });
 
-app.delete('/api/admin/questions/:id', async (req, res) => {
+app.delete('/api/admin/questions/:id', requireRole('teacher', 'admin'), async (req, res) => {
   const { id } = req.params;
   const conn = await pool.getConnection();
   try {
     await conn.beginTransaction();
-    await conn.query('DELETE FROM user_question_progress WHERE question_id = ?', [id]);
-    await conn.query('DELETE FROM cards WHERE question_id = ?', [id]);
-    const [result] = await conn.query('DELETE FROM questions WHERE id = ?', [id]);
-    await conn.commit();
-    if (result.affectedRows === 0) {
+    const [qRows] = await conn.query(
+      'SELECT q.id, l.created_by FROM questions q JOIN levels l ON l.id = q.level_id WHERE q.id = ?',
+      [id]
+    );
+    if (qRows.length === 0) {
+      await conn.rollback();
       return res.status(404).json({ message: 'Soal tidak ditemukan.' });
     }
+    if (req.actor.role === 'teacher' && qRows[0].created_by !== req.actor.id) {
+      await conn.rollback();
+      return res.status(403).json({ message: 'Kamu hanya bisa menghapus soal buatanmu sendiri.' });
+    }
+    await conn.query('DELETE FROM user_question_progress WHERE question_id = ?', [id]);
+    await conn.query('DELETE FROM cards WHERE question_id = ?', [id]);
+    await conn.query('DELETE FROM questions WHERE id = ?', [id]);
+    await conn.commit();
     res.json({ deleted: true });
   } catch (err) {
     await conn.rollback();
@@ -849,19 +1225,86 @@ app.delete('/api/admin/questions/:id', async (req, res) => {
   }
 });
 
-app.delete('/api/admin/levels/:id', async (req, res) => {
+// Admin bisa hapus level mana saja; guru hanya bisa hapus level buatannya sendiri
+app.delete('/api/admin/levels/:id', requireRole('teacher', 'admin'), async (req, res) => {
   const { id } = req.params;
   const conn = await pool.getConnection();
   try {
     await conn.beginTransaction();
+    const [lvlRows] = await conn.query('SELECT id, created_by FROM levels WHERE id = ?', [id]);
+    if (lvlRows.length === 0) {
+      await conn.rollback();
+      return res.status(404).json({ message: 'Level tidak ditemukan.' });
+    }
+    if (req.actor.role === 'teacher' && lvlRows[0].created_by !== req.actor.id) {
+      await conn.rollback();
+      return res.status(403).json({ message: 'Kamu hanya bisa menghapus level buatanmu sendiri.' });
+    }
     await conn.query('DELETE FROM user_question_progress WHERE level_id = ?', [id]);
     await conn.query('DELETE FROM user_progress WHERE level_id = ?', [id]);
     await conn.query('DELETE FROM cards WHERE level_id = ?', [id]);
     await conn.query('DELETE FROM questions WHERE level_id = ?', [id]);
-    const [result] = await conn.query('DELETE FROM levels WHERE id = ?', [id]);
+    await conn.query('DELETE FROM levels WHERE id = ?', [id]);
+    await conn.commit();
+    res.json({ deleted: true });
+  } catch (err) {
+    await conn.rollback();
+    res.status(500).json({ error: err.message });
+  } finally {
+    conn.release();
+  }
+});
+
+// 8. ENDPOINT KELOLA USER (KHUSUS ADMIN)
+app.get('/api/admin/users', requireRole('admin'), async (req, res) => {
+  try {
+    const [rows] = await pool.query('SELECT id, username, role FROM users ORDER BY id ASC');
+    res.json(rows);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/admin/users', requireRole('admin'), async (req, res) => {
+  const cleanUsername = String(req.body.username || '').trim();
+  const cleanPassword = String(req.body.password || '').trim();
+  const role = String(req.body.role || 'student').trim();
+  const validRoles = new Set(['student', 'teacher', 'admin']);
+
+  if (!cleanUsername || !cleanPassword || !validRoles.has(role)) {
+    return res.status(400).json({ message: 'Username, password, dan role valid wajib diisi.' });
+  }
+
+  try {
+    const [exists] = await pool.query('SELECT id FROM users WHERE username = ?', [cleanUsername]);
+    if (exists.length > 0) {
+      return res.status(409).json({ message: `Username "${cleanUsername}" sudah terdaftar.` });
+    }
+    const [result] = await pool.query(
+      'INSERT INTO users (username, password, role) VALUES (?, ?, ?)',
+      [cleanUsername, cleanPassword, role]
+    );
+    res.status(201).json({ id: result.insertId, username: cleanUsername, role });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.delete('/api/admin/users/:id', requireRole('admin'), async (req, res) => {
+  const targetId = Number(req.params.id);
+  if (targetId === req.actor.id) {
+    return res.status(400).json({ message: 'Tidak bisa menghapus akun yang sedang login.' });
+  }
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    await conn.query('DELETE FROM class_members WHERE student_id = ?', [targetId]);
+    await conn.query('DELETE FROM user_question_progress WHERE user_id = ?', [targetId]);
+    await conn.query('DELETE FROM user_progress WHERE user_id = ?', [targetId]);
+    const [result] = await conn.query('DELETE FROM users WHERE id = ?', [targetId]);
     await conn.commit();
     if (result.affectedRows === 0) {
-      return res.status(404).json({ message: 'Level tidak ditemukan.' });
+      return res.status(404).json({ message: 'User tidak ditemukan.' });
     }
     res.json({ deleted: true });
   } catch (err) {
@@ -875,4 +1318,5 @@ app.delete('/api/admin/levels/:id', async (req, res) => {
 const PORT = process.env.PORT || 5000;
 app.listen(PORT, () => {
   console.log(`Server API berjalan di http://localhost:${PORT}`);
+  ensureTeacherAndClassSchema();
 });

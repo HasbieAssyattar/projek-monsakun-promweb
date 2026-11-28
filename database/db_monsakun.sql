@@ -56,6 +56,63 @@ INSERT INTO `cards` VALUES (10,1,2,'Siti memiliki 2 buah jeruk.','INITIAL','jeru
 UNLOCK TABLES;
 
 --
+-- Table structure for table `class_members`
+--
+
+DROP TABLE IF EXISTS `class_members`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `class_members` (
+  `id` int NOT NULL AUTO_INCREMENT,
+  `class_id` int NOT NULL,
+  `student_id` int NOT NULL,
+  `joined_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_class_student` (`class_id`,`student_id`),
+  KEY `idx_cm_student` (`student_id`)
+) ENGINE=InnoDB AUTO_INCREMENT=2 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Dumping data for table `class_members`
+--
+
+LOCK TABLES `class_members` WRITE;
+/*!40000 ALTER TABLE `class_members` DISABLE KEYS */;
+INSERT INTO `class_members` VALUES (1,2,1,'2026-11-28 15:34:52');
+/*!40000 ALTER TABLE `class_members` ENABLE KEYS */;
+UNLOCK TABLES;
+
+--
+-- Table structure for table `classes`
+--
+
+DROP TABLE IF EXISTS `classes`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `classes` (
+  `id` int NOT NULL AUTO_INCREMENT,
+  `teacher_id` int NOT NULL,
+  `name` varchar(100) NOT NULL,
+  `join_code` varchar(12) NOT NULL,
+  `created_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `join_code` (`join_code`),
+  KEY `idx_classes_teacher` (`teacher_id`)
+) ENGINE=InnoDB AUTO_INCREMENT=3 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Dumping data for table `classes`
+--
+
+LOCK TABLES `classes` WRITE;
+/*!40000 ALTER TABLE `classes` DISABLE KEYS */;
+INSERT INTO `classes` VALUES (1,3,'Kelas 1A','MONSA1','2026-11-28 15:34:02'),(2,2,'Kelas 2B','A3C34P','2026-11-28 15:34:41');
+/*!40000 ALTER TABLE `classes` ENABLE KEYS */;
+UNLOCK TABLES;
+
+--
 -- Table structure for table `levels`
 --
 
@@ -68,7 +125,9 @@ CREATE TABLE `levels` (
   `title` varchar(150) NOT NULL,
   `instruction` text,
   `target_equation` varchar(50) NOT NULL,
-  PRIMARY KEY (`id`)
+  `created_by` int DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_levels_created_by` (`created_by`)
 ) ENGINE=InnoDB AUTO_INCREMENT=4 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
@@ -78,7 +137,7 @@ CREATE TABLE `levels` (
 
 LOCK TABLES `levels` WRITE;
 /*!40000 ALTER TABLE `levels` DISABLE KEYS */;
-INSERT INTO `levels` VALUES (1,1,'Cerita Penjumlahan Dasar','Susun 3 kartu kalimat menjadi soal cerita matematika yang sesuai dengan operasi target.','3 + 4 = 7'),(3,2,'awd','Susun 3 kartu kalimat menjadi soal cerita matematika yang sesuai dengan operasi target.','1');
+INSERT INTO `levels` VALUES (1,1,'Cerita Penjumlahan Dasar','Susun 3 kartu kalimat menjadi soal cerita matematika yang sesuai dengan operasi target.','3 + 4 = 7',NULL),(3,2,'awd','Susun 3 kartu kalimat menjadi soal cerita matematika yang sesuai dengan operasi target.','1',NULL);
 /*!40000 ALTER TABLE `levels` ENABLE KEYS */;
 UNLOCK TABLES;
 
@@ -183,10 +242,10 @@ CREATE TABLE `users` (
   `id` int NOT NULL AUTO_INCREMENT,
   `username` varchar(50) NOT NULL,
   `password` varchar(100) NOT NULL,
-  `role` enum('student','admin') NOT NULL DEFAULT 'student',
+  `role` enum('student','teacher','admin') NOT NULL DEFAULT 'student',
   PRIMARY KEY (`id`),
   UNIQUE KEY `username` (`username`)
-) ENGINE=InnoDB AUTO_INCREMENT=3 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=4 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -195,7 +254,7 @@ CREATE TABLE `users` (
 
 LOCK TABLES `users` WRITE;
 /*!40000 ALTER TABLE `users` DISABLE KEYS */;
-INSERT INTO `users` VALUES (1,'siswa1','123456','student'),(2,'admin','admin123','admin');
+INSERT INTO `users` VALUES (1,'siswa1','123456','student'),(2,'admin','admin123','admin'),(3,'guru1','guru123','teacher');
 /*!40000 ALTER TABLE `users` ENABLE KEYS */;
 UNLOCK TABLES;
 
@@ -216,4 +275,4 @@ UNLOCK TABLES;
 /*!40101 SET COLLATION_CONNECTION=@OLD_COLLATION_CONNECTION */;
 /*!40111 SET SQL_NOTES=@OLD_SQL_NOTES */;
 
--- Dump completed on 2026-11-28 15:02:05
+-- Dump completed on 2026-11-28 22:39:01
