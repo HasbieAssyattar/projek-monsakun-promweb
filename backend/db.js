@@ -1,0 +1,122 @@
+const mysql = require('mysql2/promise');
+
+const pool = mysql.createPool({
+  host: process.env.DB_HOST,
+  user: process.env.DB_USER,
+  password: process.env.DB_PASSWORD,
+  database: process.env.DB_NAME,
+  waitForConnections: true,
+  connectionLimit: 10,
+});
+
+// Pastikan skema lengkap tersedia saat MySQL aktif
+async function ensureSchema(hashPassword) {
+  try {
+    await pool.query('ALTER TABLE users MODIFY COLUMN password VARCHAR(255) NOT NULL');
+    await pool.query(
+      "ALTER TABLE users MODIFY COLUMN role ENUM('student', 'teacher', 'admin') NOT NULL DEFAULT 'student'"
+    );
+    const [cbCol] = await pool.query("SHOW COLUMNS FROM levels LIKE 'created_by'");
+    if (cbCol.length === 0) {
+      await pool.query('ALTER TABLE levels ADD COLUMN created_by INT NULL AFTER target_equation');
+      await pool.query('ALTER TABLE levels ADD INDEX idx_levels_created_by (created_by)');
+    }
+    const [clsCol] = await pool.query("SHOW COLUMNS FROM levels LIKE 'class_id'");
+    if (clsCol.length === 0) {
+      await pool.query('ALTER TABLE levels ADD COLUMN class_id INT NULL AFTER created_by');
+      await pool.query('ALTER TABLE levels ADD INDEX idx_levels_class_id (class_id)');
+    }
+    const [opCol] = await pool.query("SHOW COLUMNS FROM cards LIKE 'operation_type'");
+    if (opCol.length === 0) {
+      await pool.query(
+        "ALTER TABLE cards ADD COLUMN operation_type ENUM('ADD', 'SUB') NULL AFTER quantity"
+      );
+      await pool.query(
+        `UPDATE cards c
+         JOIN questions q ON q.id = c.question_id
+         SET c.operation_type = IF(q.target_equation LIKE '%-%', 'SUB', 'ADD')
+         WHERE c.card_role = 'CHANGE' AND c.operation_type IS NULL`
+      );
+    }
+
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS classes (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        teacher_id INT NOT NULL,
+        name VARCHAR(100) NOT NULL,
+        join_code VARCHAR(12) NOT NULL UNIQUE,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        INDEX idx_classes_teacher (teacher_id)
+      )
+    `);
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS class_members (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        class_id INT NOT NULL,
+        student_id INT NOT NULL,
+        joined_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE KEY uq_class_student (class_id, student_id),
+        INDEX idx_cm_student (student_id)
+      )
+    `);
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS attempt_logs (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        user_id INT NOT NULL,
+        level_id INT NOT NULL,
+        question_id INT NOT NULL,
+        is_correct TINYINT(1) NOT NULL DEFAULT 0,
+        error_type ENUM('SYNTAX', 'OBJECT', 'OPERATION', 'NUMBER_ORDER', 'NUMBER_VALUE') NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        INDEX idx_logs_user_level (user_id, level_id),
+        INDEX idx_logs_error (error_type)
+      )
+    `);
+
+    const [guruRows] = await pool.query("SELECT id FROM users WHERE username = 'guru1'");
+    let guruId;
+    if (guruRows.length === 0) {
+      const [res] = await pool.query(
+        "INSERT INTO users (username, password, role) VALUES ('guru1', ?, 'teacher')",
+        [hashPassword('guru123')]
+      );
+      guruId = res.insertId;
+    } else {
+      guruId = guruRows[0].id;
+    }
+
+    const [clsRows] = await pool.query('SELECT id FROM classes WHERE teacher_id = ? LIMIT 1', [
+      guruId,
+    ]);
+    if (clsRows.length === 0) {
+      await pool.query(
+        "INSERT IGNORE INTO classes (teacher_id, name, join_code) VALUES (?, 'Kelas 1A', 'MONSA1')",
+        [guruId]
+      );
+    }
+
+    const [plainUsers] = await pool.query(
+      "SELECT id, password FROM users WHERE password NOT LIKE 'scrypt$%'"
+    );
+    for (const u of plainUsers) {
+      await pool.query('UPDATE users SET password = ? WHERE id = ?', [
+        hashPassword(u.password),
+        u.id,
+      ]);
+    }
+  } catch (err) {
+    console.warn('Lewati inisialisasi skema otomatis (MySQL belum aktif):', err.code || err.message);
+  }
+}
+
+async function deleteLevelsByIds(conn, levelIds) {
+  if (!Array.isArray(levelIds) || levelIds.length === 0) return;
+  await conn.query('DELETE FROM attempt_logs WHERE level_id IN (?)', [levelIds]);
+  await conn.query('DELETE FROM user_question_progress WHERE level_id IN (?)', [levelIds]);
+  await conn.query('DELETE FROM user_progress WHERE level_id IN (?)', [levelIds]);
+  await conn.query('DELETE FROM cards WHERE level_id IN (?)', [levelIds]);
+  await conn.query('DELETE FROM questions WHERE level_id IN (?)', [levelIds]);
+  await conn.query('DELETE FROM levels WHERE id IN (?)', [levelIds]);
+}
+
+module.exports = { pool, ensureSchema, deleteLevelsByIds };
