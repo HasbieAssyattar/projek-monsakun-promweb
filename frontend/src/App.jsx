@@ -8,6 +8,18 @@ const DROP_GLIDE_MS = 170;
 const SWAP_FLIGHT_MS = 220;
 const SPRING_BACK_MS = 240;
 
+const createDefaultQuestionCards = () => [
+  { sentence_text: '', card_role: 'INITIAL', object_name: '', quantity: '' },
+  { sentence_text: '', card_role: 'CHANGE', object_name: '', quantity: '' },
+  { sentence_text: '', card_role: 'QUESTION', object_name: '', quantity: '' },
+];
+
+const CARD_ROLE_LABELS = {
+  INITIAL: 'Keadaan Awal',
+  CHANGE: 'Perubahan',
+  QUESTION: 'Pertanyaan',
+};
+
 const prefersReducedMotion = () =>
   typeof window !== 'undefined' &&
   window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
@@ -22,23 +34,51 @@ const readSavedUser = () => {
 };
 
 export default function App() {
-  // Navigasi halaman: 'login' | 'levels' | 'game'
+  // Navigasi halaman: 'login' | 'levels' | 'game' | 'admin'
   const [user, setUser] = useState(readSavedUser);
-  const [view, setView] = useState(() => (readSavedUser() ? 'levels' : 'login'));
+  const [view, setView] = useState(() => {
+    const saved = readSavedUser();
+    if (!saved) return 'login';
+    return saved.role === 'admin' ? 'admin' : 'levels';
+  });
 
   // State Login
   const [username, setUsername] = useState('siswa1');
   const [password, setPassword] = useState('123456');
   const [loginError, setLoginError] = useState('');
 
+  // State Dashboard Admin
+  const [adminTab, setAdminTab] = useState('overview'); // 'overview' | 'questions'
+  const [adminData, setAdminData] = useState(null);
+  const [adminLevels, setAdminLevels] = useState([]);
+  const [adminLoading, setAdminLoading] = useState(false);
+  const [adminError, setAdminError] = useState('');
+  const [studentFilter, setStudentFilter] = useState('ALL');
+
+  // State Form Tambah / Edit Soal Admin
+  const [editingQuestion, setEditingQuestion] = useState(null);
+  const [isQuestionFormOpen, setIsQuestionFormOpen] = useState(true);
+  const [collapsedLevelIds, setCollapsedLevelIds] = useState({});
+  const [targetLevelId, setTargetLevelId] = useState('NEW');
+  const [newTitle, setNewTitle] = useState('');
+  const [newEquation, setNewEquation] = useState('');
+  const [newInstruction, setNewInstruction] = useState(
+    'Susun 3 kartu kalimat menjadi soal cerita matematika yang sesuai dengan operasi target.'
+  );
+  const [newCards, setNewCards] = useState(createDefaultQuestionCards);
+  const [questionSaving, setQuestionSaving] = useState(false);
+  const [questionNotice, setQuestionNotice] = useState(null);
+
   // State Daftar Level
   const [levels, setLevels] = useState([]);
 
-  // State Game Level
+  // State Game Level (10 soal per level)
   const [currentLevel, setCurrentLevel] = useState(null);
-  const [allCards, setAllCards] = useState([]);
+  const [levelQuestions, setLevelQuestions] = useState([]);
+  const [currentQuestionIdx, setCurrentQuestionIdx] = useState(0);
   const [slots, setSlots] = useState([null, null, null]); // 3 slot MONSAKUN
   const [feedback, setFeedback] = useState(null);
+  const [cardCoords, setCardCoords] = useState({}); // Posisi bebas kartu di luar slot
 
   // State & Refs untuk Drag-and-Drop + Animasi Kartu
   const [isPointerTracking, setIsPointerTracking] = useState(false);
@@ -47,6 +87,9 @@ export default function App() {
   const [slotDropKeys, setSlotDropKeys] = useState([0, 0, 0]);
   const [returningDeckIds, setReturningDeckIds] = useState([]);
   const [slotsFullPulse, setSlotsFullPulse] = useState(false);
+
+  const gameContainerRef = useRef(null);
+  const freeZIndexRef = useRef(20);
 
   const slotRefs = useRef([null, null, null]);
   const deckCardRefs = useRef({});
@@ -185,9 +228,207 @@ export default function App() {
     setLevels(data);
   }, []);
 
-  // Muat daftar level jika sesi login tersimpan
+  // Ambil Data Dashboard Admin + Daftar Soal
+  const fetchAdminDashboard = useCallback(async () => {
+    setAdminLoading(true);
+    setAdminError('');
+    try {
+      const [dashRes, levelsRes] = await Promise.all([
+        fetch(`${API_URL}/admin/dashboard`),
+        fetch(`${API_URL}/admin/levels`),
+      ]);
+      const [dashData, levelsData] = await Promise.all([dashRes.json(), levelsRes.json()]);
+      if (!dashRes.ok) throw new Error(dashData.error || dashData.message || 'Gagal memuat dashboard.');
+      if (!levelsRes.ok) throw new Error(levelsData.error || levelsData.message || 'Gagal memuat daftar soal.');
+      setAdminData(dashData);
+      setAdminLevels(levelsData);
+    } catch (err) {
+      setAdminError(err.message || 'Gagal terhubung ke server API.');
+    } finally {
+      setAdminLoading(false);
+    }
+  }, []);
+
+  const handleCardFieldChange = (index, field, value) => {
+    setNewCards((prev) =>
+      prev.map((card, i) => (i === index ? { ...card, [field]: value } : card))
+    );
+  };
+
+  const handleAddCardRow = () => {
+    setNewCards((prev) => [
+      ...prev,
+      { sentence_text: '', card_role: 'INITIAL', object_name: '', quantity: '' },
+    ]);
+  };
+
+  const handleRemoveCardRow = (index) => {
+    setNewCards((prev) => (prev.length <= 3 ? prev : prev.filter((_, i) => i !== index)));
+  };
+
+  const handleStartEditQuestion = (lvl, q) => {
+    setIsQuestionFormOpen(true);
+    setEditingQuestion({
+      id: q.id,
+      levelNumber: lvl.level_number,
+      levelTitle: lvl.title,
+      questionNumber: q.question_number,
+    });
+    setNewEquation(q.target_equation || '');
+    setNewInstruction(q.instruction || '');
+    setNewCards(
+      (q.cards && q.cards.length >= 3
+        ? q.cards.map((c) => ({
+            sentence_text: c.sentence_text || '',
+            card_role: c.card_role || 'INITIAL',
+            object_name: c.object_name || '',
+            quantity: c.quantity === null || c.quantity === undefined ? '' : String(c.quantity),
+          }))
+        : createDefaultQuestionCards())
+    );
+    setQuestionNotice(null);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleCancelEditQuestion = () => {
+    setEditingQuestion(null);
+    setNewTitle('');
+    setNewEquation('');
+    setNewInstruction(
+      'Susun 3 kartu kalimat menjadi soal cerita matematika yang sesuai dengan operasi target.'
+    );
+    setNewCards(createDefaultQuestionCards());
+    setQuestionNotice(null);
+  };
+
+  const handleRenameLevel = async (lvl) => {
+    const nextTitle = window.prompt(`Ubah judul Level ${lvl.level_number}:`, lvl.title);
+    if (!nextTitle || nextTitle.trim() === '' || nextTitle.trim() === lvl.title) return;
+    try {
+      const res = await fetch(`${API_URL}/admin/levels/${lvl.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title: nextTitle.trim() }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.message || data.error || 'Gagal mengubah judul level.');
+      setQuestionNotice({
+        type: 'correct',
+        text: `Judul Level ${lvl.level_number} diperbarui menjadi "${data.title}".`,
+      });
+      await fetchAdminDashboard();
+    } catch (err) {
+      setQuestionNotice({
+        type: 'wrong',
+        text: err.message || 'Gagal mengubah judul level.',
+      });
+    }
+  };
+
+  const handleCreateQuestion = async (e) => {
+    e.preventDefault();
+    setQuestionSaving(true);
+    setQuestionNotice(null);
+    try {
+      const isEditing = Boolean(editingQuestion);
+      const isNewLevel = !isEditing && targetLevelId === 'NEW';
+      const url = isEditing
+        ? `${API_URL}/admin/questions/${editingQuestion.id}`
+        : isNewLevel
+        ? `${API_URL}/admin/levels`
+        : `${API_URL}/admin/levels/${targetLevelId}/questions`;
+      const method = isEditing ? 'PUT' : 'POST';
+      const payload = isNewLevel
+        ? {
+            title: newTitle,
+            instruction: newInstruction,
+            target_equation: newEquation,
+            cards: newCards,
+          }
+        : {
+            instruction: newInstruction,
+            target_equation: newEquation,
+            cards: newCards,
+          };
+
+      const res = await fetch(url, {
+        method,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.message || data.error || 'Gagal menyimpan soal.');
+
+      setEditingQuestion(null);
+      setNewTitle('');
+      setNewEquation('');
+      setNewCards(createDefaultQuestionCards());
+      setQuestionNotice({
+        type: 'correct',
+        text: isEditing
+          ? `Soal ${data.question_number} (${data.target_equation}) berhasil diperbarui.`
+          : isNewLevel
+          ? `Level ${data.level_number} (${data.title}) berhasil dibuat dengan Soal 1.`
+          : `Soal ${data.question_number} (${data.target_equation}) berhasil ditambahkan.`,
+      });
+      await fetchAdminDashboard();
+    } catch (err) {
+      setQuestionNotice({
+        type: 'wrong',
+        text: err.message || 'Gagal menyimpan soal.',
+      });
+    } finally {
+      setQuestionSaving(false);
+    }
+  };
+
+  const handleDeleteQuestion = async (q) => {
+    if (!window.confirm(`Hapus Soal ${q.question_number} (${q.target_equation})?`)) return;
+    try {
+      const res = await fetch(`${API_URL}/admin/questions/${q.id}`, { method: 'DELETE' });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.message || data.error || 'Gagal menghapus soal.');
+      setQuestionNotice({
+        type: 'correct',
+        text: `Soal ${q.question_number} berhasil dihapus.`,
+      });
+      await fetchAdminDashboard();
+    } catch (err) {
+      setQuestionNotice({
+        type: 'wrong',
+        text: err.message || 'Gagal menghapus soal.',
+      });
+    }
+  };
+
+  const handleDeleteLevel = async (lvl) => {
+    if (!window.confirm(`Hapus Level ${lvl.level_number}: "${lvl.title}" beserta semua kartunya?`)) {
+      return;
+    }
+    try {
+      const res = await fetch(`${API_URL}/admin/levels/${lvl.id}`, { method: 'DELETE' });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.message || data.error || 'Gagal menghapus soal.');
+      setQuestionNotice({
+        type: 'correct',
+        text: `Level ${lvl.level_number} berhasil dihapus.`,
+      });
+      await fetchAdminDashboard();
+    } catch (err) {
+      setQuestionNotice({
+        type: 'wrong',
+        text: err.message || 'Gagal menghapus soal.',
+      });
+    }
+  };
+
+  // Muat data awal jika sesi login tersimpan
   useEffect(() => {
     if (!user?.id) return;
+    if (user.role === 'admin') {
+      fetchAdminDashboard();
+      return;
+    }
     let active = true;
     fetch(`${API_URL}/levels?userId=${user.id}`)
       .then((res) => res.json())
@@ -198,7 +439,7 @@ export default function App() {
     return () => {
       active = false;
     };
-  }, [user?.id]);
+  }, [user?.id, user?.role, fetchAdminDashboard]);
 
   // 1. Fungsi Login
   const handleLogin = async (e) => {
@@ -211,12 +452,17 @@ export default function App() {
         body: JSON.stringify({ username, password }),
       });
       const data = await res.json();
-      if (!res.ok) return setLoginError(data.message);
+      if (!res.ok) return setLoginError(data.message || data.error || 'Gagal login.');
 
       setUser(data.user);
       localStorage.setItem('monsakun_user', JSON.stringify(data.user));
-      await fetchLevels(data.user.id);
-      setView('levels');
+      if (data.user.role === 'admin') {
+        await fetchAdminDashboard();
+        setView('admin');
+      } else {
+        await fetchLevels(data.user.id);
+        setView('levels');
+      }
     } catch {
       setLoginError('Gagal terhubung ke server API.');
     }
@@ -229,18 +475,48 @@ export default function App() {
     setView('login');
   };
 
-  // 3. Mulai Level Game
+  // 3. Mulai Level Game (muat semua soal 1..10 di level)
   const startLevel = async (levelId) => {
     clearTransientAnimations();
-    const res = await fetch(`${API_URL}/levels/${levelId}`);
+    const res = await fetch(`${API_URL}/levels/${levelId}?userId=${user?.id ?? ''}`);
     const data = await res.json();
+    const questions = data.questions ?? [];
+    const firstIncomplete = questions.findIndex((q) => !q.isCompleted);
     setCurrentLevel(data.level);
-    setAllCards(data.cards);
+    setLevelQuestions(questions);
+    setCurrentQuestionIdx(firstIncomplete >= 0 ? firstIncomplete : 0);
     setSlots([null, null, null]);
     setSlotDropKeys([0, 0, 0]);
+    setCardCoords({});
     setFeedback(null);
     setView('game');
   };
+
+  const selectQuestion = (idx) => {
+    if (idx < 0 || idx >= levelQuestions.length) return;
+    clearTransientAnimations();
+    setCurrentQuestionIdx(idx);
+    setSlots([null, null, null]);
+    setSlotDropKeys([0, 0, 0]);
+    setCardCoords({});
+    setFeedback(null);
+  };
+
+  const placeCardFreely = useCallback((cardId, rect) => {
+    const containerRect = gameContainerRef.current?.getBoundingClientRect();
+    if (!containerRect) return;
+    const width = Math.min(rect.width, Math.max(220, window.innerWidth - 16));
+    const minX = -containerRect.left + 8;
+    const maxX = window.innerWidth - containerRect.left - width - 8;
+    const minY = -containerRect.top + 8;
+    const x = Math.min(Math.max(rect.left - containerRect.left, minX), Math.max(minX, maxX));
+    const y = Math.max(rect.top - containerRect.top, minY);
+    const zIndex = ++freeZIndexRef.current;
+    setCardCoords((prev) => ({
+      ...prev,
+      [cardId]: { x, y, width, zIndex },
+    }));
+  }, []);
 
   // Mulai pelacakan geser (drag) dari dek atau slot
   const startPointerTracking = (e, sourceType, card, sourceSlotIndex = null) => {
@@ -318,10 +594,12 @@ export default function App() {
         height: session.originRect.height,
       };
 
-      const targetIndex =
-        e.type === 'pointercancel'
-          ? null
-          : findHoveredSlot(e.clientX, e.clientY);
+      if (e.type === 'pointercancel') {
+        setDragVisual(null);
+        return;
+      }
+
+      const targetIndex = findHoveredSlot(e.clientX, e.clientY);
 
       const currentSlots = slotsRef.current;
 
@@ -390,18 +668,20 @@ export default function App() {
         return;
       }
 
-      // Kasus 3: Geser kartu dari slot keluar area slot -> kembalikan ke dek
-      if (session.sourceType === 'slot' && targetIndex === null) {
-        const updatedSlots = [...currentSlots];
-        updatedSlots[session.sourceSlotIndex] = null;
-        setSlots(updatedSlots);
-        setFeedback(null);
+      // Kasus 3: Lepas kartu di luar area slot -> taruh bebas di titik lepas
+      if (targetIndex === null) {
+        if (session.sourceType === 'slot') {
+          const updatedSlots = [...currentSlots];
+          updatedSlots[session.sourceSlotIndex] = null;
+          setSlots(updatedSlots);
+          setFeedback(null);
+        }
+        placeCardFreely(session.card.id, currentRect);
         setDragVisual(null);
-        markDeckReturnAnimation(session.card.id);
         return;
       }
 
-      // Kasus 4: Lepas di luar target (atau di slot asal) -> animasi membal kembali
+      // Kasus 4: Lepas di slot asal -> animasi membal kembali
       if (prefersReducedMotion()) {
         setDragVisual(null);
         return;
@@ -455,6 +735,7 @@ export default function App() {
     findHoveredSlot,
     launchFlight,
     markDeckReturnAnimation,
+    placeCardFreely,
     scheduleTimer,
   ]);
 
@@ -501,19 +782,30 @@ export default function App() {
     markDeckReturnAnimation(removedCard.id);
   };
 
+  const currentQuestion = levelQuestions[currentQuestionIdx] || null;
+  const allCards = currentQuestion?.cards ?? [];
+
   // 4. Kirim Susunan ke API untuk Validasi
   const handleCheckAnswer = async () => {
+    if (!currentLevel || !currentQuestion) return;
     const slotCardIds = slots.map((s) => (s ? s.id : null));
     const res = await fetch(`${API_URL}/levels/${currentLevel.id}/check`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ userId: user.id, slotCardIds }),
+      body: JSON.stringify({
+        userId: user.id,
+        questionId: currentQuestion.id,
+        slotCardIds,
+      }),
     });
     const data = await res.json();
     setFeedback(data);
 
     if (data.isCorrect) {
-      fetchLevels(user.id); // Perbarui status selesai
+      setLevelQuestions((prev) =>
+        prev.map((q, i) => (i === currentQuestionIdx ? { ...q, isCompleted: true } : q))
+      );
+      fetchLevels(user.id);
     }
   };
 
@@ -524,29 +816,701 @@ export default function App() {
   // ================= TAMPILAN 1: LOGIN =================
   if (view === 'login') {
     return (
-      <div className="container center-box">
+      <div className="center-box">
         <div className="card-box login-box">
-          <h1>MONSAKUN Web</h1>
-          <p className="subtitle">Latihan Menyusun Soal Cerita Matematika</p>
-          <form onSubmit={handleLogin}>
-            <label>Username</label>
-            <input
-              type="text"
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              required
-            />
-            <label>Password</label>
-            <input
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              required
-            />
+          <div className="brand-mark">
+            <span className="brand-triplet" aria-hidden="true">
+              <span />
+              <span />
+              <span />
+            </span>
+            <h1>MONSAKUN</h1>
+          </div>
+          <p className="subtitle">Latihan menyusun soal cerita matematika</p>
+          <form className="login-form" onSubmit={handleLogin}>
+            <div className="form-field">
+              <label htmlFor="login-username">Username</label>
+              <input
+                id="login-username"
+                type="text"
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                autoComplete="username"
+                required
+              />
+            </div>
+            <div className="form-field">
+              <label htmlFor="login-password">Password</label>
+              <input
+                id="login-password"
+                type="password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                autoComplete="current-password"
+                required
+              />
+            </div>
             {loginError && <p className="error-text">{loginError}</p>}
-            <button type="submit" className="btn-primary">Masuk</button>
+            <button type="submit" className="btn-primary btn-full">
+              Masuk
+            </button>
           </form>
         </div>
+      </div>
+    );
+  }
+
+  // ================= TAMPILAN ADMIN: DASHBOARD =================
+  if (view === 'admin') {
+    const summary = adminData?.summary ?? {
+      totalStudents: 0,
+      totalLevels: 0,
+      avgCompletionRate: 0,
+      avgScore: 0,
+      highestScore: 0,
+      lowestScore: 0,
+      completedAllCount: 0,
+      needsGuidanceCount: 0,
+      notStartedCount: 0,
+      avgAttempts: 0,
+    };
+    const statusDistribution = adminData?.statusDistribution ?? [];
+    const allStudents = adminData?.students ?? [];
+    const filteredStudents =
+      studentFilter === 'ALL'
+        ? allStudents
+        : allStudents.filter((s) => s.status === studentFilter);
+    const levelStats = adminData?.levelStats ?? [];
+
+    const statusBadgeClass = (status) => {
+      if (status === 'Tuntas') return 'badge success';
+      if (status === 'Perlu Pendampingan') return 'badge danger';
+      if (status === 'Sedang Berjalan') return 'badge warning';
+      return 'badge muted';
+    };
+
+    return (
+      <div className="admin-shell">
+        <aside className="admin-sidebar">
+          <div className="sidebar-brand">
+            <span className="brand-triplet" aria-hidden="true">
+              <span />
+              <span />
+              <span />
+            </span>
+            <div>
+              <strong className="sidebar-brand-name">MONSAKUN</strong>
+              <span className="sidebar-brand-role">Panel Admin</span>
+            </div>
+          </div>
+
+          <nav className="sidebar-nav" aria-label="Menu admin">
+            <button
+              type="button"
+              className={`sidebar-nav-item ${adminTab === 'overview' ? 'active' : ''}`}
+              onClick={() => setAdminTab('overview')}
+            >
+              Ringkasan
+            </button>
+            <button
+              type="button"
+              className={`sidebar-nav-item ${adminTab === 'questions' ? 'active' : ''}`}
+              onClick={() => setAdminTab('questions')}
+            >
+              <span>Kelola Soal</span>
+              <span className="sidebar-count">{adminLevels.length}</span>
+            </button>
+            <button
+              type="button"
+              className={`sidebar-nav-item ${adminTab === 'analytics' ? 'active' : ''}`}
+              onClick={() => setAdminTab('analytics')}
+            >
+              <span>Analitik &amp; Nilai</span>
+            </button>
+          </nav>
+
+          <div className="sidebar-footer">
+            <span className="sidebar-user">{user?.username}</span>
+            <button
+              type="button"
+              onClick={async () => {
+                await fetchLevels(user.id);
+                setView('levels');
+              }}
+              className="btn-secondary btn-full"
+            >
+              Panel Siswa
+            </button>
+            <button type="button" onClick={handleLogout} className="btn-secondary btn-full">
+              Keluar
+            </button>
+          </div>
+        </aside>
+
+        <main className="admin-main">
+          <header className="top-bar">
+            <div>
+              <h2>
+                {adminTab === 'overview'
+                  ? 'Ringkasan Siswa'
+                  : adminTab === 'questions'
+                  ? 'Kelola Soal'
+                  : 'Analitik & Nilai'}
+              </h2>
+              <p className="admin-subtitle">
+                {adminTab === 'overview'
+                  ? 'Ketuntasan dan pemantauan progres siswa'
+                  : adminTab === 'questions'
+                  ? 'Tambah level soal cerita baru beserta kartu kalimatnya'
+                  : 'Distribusi hasil belajar, rekap nilai, dan ekspor CSV'}
+              </p>
+            </div>
+            <div className="admin-header-actions">
+              {adminTab === 'analytics' && (
+                <a
+                  href={`${API_URL}/admin/export-csv`}
+                  download="nilai-monsakun.csv"
+                  className="btn-primary btn-link"
+                >
+                  Unduh Nilai CSV
+                </a>
+              )}
+              <button
+                type="button"
+                onClick={fetchAdminDashboard}
+                className="btn-secondary"
+                disabled={adminLoading}
+              >
+                {adminLoading ? 'Memuat...' : 'Muat Ulang'}
+              </button>
+            </div>
+          </header>
+
+          {adminError && <div className="feedback-box wrong">{adminError}</div>}
+
+          {adminTab === 'overview' ? (
+            <>
+              {/* KARTU RINGKASAN KPI */}
+              <div className="kpi-grid">
+                <div className="card-box kpi-card">
+                  <span className="kpi-label">Jumlah Siswa</span>
+                  <strong className="kpi-value">{summary.totalStudents}</strong>
+                  <span className="kpi-meta">{summary.completedAllCount} tuntas semua level</span>
+                </div>
+                <div className="card-box kpi-card">
+                  <span className="kpi-label">Rata-rata Ketuntasan</span>
+                  <strong className="kpi-value">{summary.avgCompletionRate}%</strong>
+                  <span className="kpi-meta">Dari {summary.totalLevels} level tersedia</span>
+                </div>
+                <div
+                  className={`card-box kpi-card ${summary.needsGuidanceCount > 0 ? 'kpi-alert' : ''}`}
+                >
+                  <span className="kpi-label">Perlu Pendampingan</span>
+                  <strong className="kpi-value">{summary.needsGuidanceCount}</strong>
+                  <span className="kpi-meta">Belum tuntas & sudah mencoba</span>
+                </div>
+                <div className="card-box kpi-card">
+                  <span className="kpi-label">Rata-rata Percobaan</span>
+                  <strong className="kpi-value">{summary.avgAttempts}x</strong>
+                  <span className="kpi-meta">{summary.notStartedCount} siswa belum mulai</span>
+                </div>
+              </div>
+
+              {/* RINGKASAN PER LEVEL */}
+              <div className="card-box">
+                <h3 className="section-title">Ketuntasan per Level</h3>
+                <div className="level-stats-list">
+                  {levelStats.map((lvl) => (
+                    <div key={lvl.id} className="level-stat-row">
+                      <div className="level-stat-info">
+                        <strong>
+                          Level {lvl.levelNumber}: {lvl.title}
+                        </strong>
+                        <span className="level-stat-meta">
+                          Rumus: {lvl.targetEquation} · {lvl.completedCount}/{lvl.totalStudents} siswa
+                          tuntas · rata-rata {lvl.avgAttempts}x coba
+                        </span>
+                      </div>
+                      <div className="progress-track">
+                        <div
+                          className="progress-fill"
+                          style={{ width: `${lvl.completionRate}%` }}
+                        />
+                      </div>
+                      <span className="level-stat-pct">{lvl.completionRate}%</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* DAFTAR PROGRES SISWA */}
+              <div className="card-box">
+                <div className="table-header-row">
+                  <h3 className="section-title">Daftar Progres Siswa</h3>
+                  <div className="filter-pills" role="group" aria-label="Filter status siswa">
+                    {['ALL', 'Perlu Pendampingan', 'Tuntas', 'Belum Mulai'].map((key) => (
+                      <button
+                        key={key}
+                        type="button"
+                        className={`filter-pill ${studentFilter === key ? 'active' : ''}`}
+                        onClick={() => setStudentFilter(key)}
+                      >
+                        {key === 'ALL' ? 'Semua' : key}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="table-wrap">
+                  <table className="admin-table">
+                    <thead>
+                      <tr>
+                        <th>Siswa</th>
+                        <th className="num-col">Soal selesai</th>
+                        <th className="num-col">Ketuntasan</th>
+                        <th className="num-col">Percobaan</th>
+                        <th>Status</th>
+                        <th>Catatan</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filteredStudents.length === 0 ? (
+                        <tr>
+                          <td colSpan={6} className="empty-table-cell">
+                            Tidak ada siswa pada filter ini
+                          </td>
+                        </tr>
+                      ) : (
+                        filteredStudents.map((s) => (
+                          <tr key={s.id}>
+                            <td><strong>{s.username}</strong></td>
+                            <td className="num-col">
+                              {s.completedQuestions ?? 0}/{s.totalQuestions ?? 0}
+                            </td>
+                            <td className="num-col">{s.completionRate}%</td>
+                            <td className="num-col">{s.totalAttempts}x</td>
+                            <td>
+                              <span className={statusBadgeClass(s.status)}>{s.status}</span>
+                            </td>
+                            <td className="note-cell">{s.note}</td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </>
+          ) : adminTab === 'questions' ? (
+            <>
+              {/* FORM TAMBAH / EDIT SOAL */}
+              <div className="card-box">
+                <div className="table-header-row">
+                  <h3 className="section-title">
+                    {editingQuestion
+                      ? `Edit Level ${editingQuestion.levelNumber} — Soal ${editingQuestion.questionNumber}`
+                      : 'Tambah Soal Baru (Maks 10 soal per level)'}
+                  </h3>
+                  <div className="admin-header-actions">
+                    {editingQuestion && (
+                      <button
+                        type="button"
+                        className="btn-secondary btn-compact"
+                        onClick={handleCancelEditQuestion}
+                      >
+                        Batal Edit
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="btn-secondary btn-compact"
+                      aria-expanded={isQuestionFormOpen}
+                      aria-label={isQuestionFormOpen ? 'Tutup form' : 'Buka form'}
+                      onClick={() => setIsQuestionFormOpen((prev) => !prev)}
+                    >
+                      {isQuestionFormOpen ? '▾' : '▸'}
+                    </button>
+                  </div>
+                </div>
+                {isQuestionFormOpen && (
+                <form className="question-form" onSubmit={handleCreateQuestion}>
+                  <div className="question-meta-grid">
+                    {!editingQuestion && (
+                      <div className="form-field">
+                        <label htmlFor="q-target-level">Tujuan level</label>
+                        <select
+                          id="q-target-level"
+                          className="form-select"
+                          value={targetLevelId}
+                          onChange={(e) => setTargetLevelId(e.target.value)}
+                        >
+                          <option value="NEW">+ Buat Level Baru</option>
+                          {adminLevels.map((lvl) => {
+                            const count = lvl.questions?.length ?? 0;
+                            return (
+                              <option key={lvl.id} value={String(lvl.id)} disabled={count >= 10}>
+                                Level {lvl.level_number}: {lvl.title} ({count}/10 soal
+                                {count >= 10 ? ' — Penuh' : ''})
+                              </option>
+                            );
+                          })}
+                        </select>
+                      </div>
+                    )}
+                    <div className="form-field">
+                      <label htmlFor="q-equation">Target operasi</label>
+                      <input
+                        id="q-equation"
+                        type="text"
+                        placeholder="Contoh: 9 - 4 = 5"
+                        value={newEquation}
+                        onChange={(e) => setNewEquation(e.target.value)}
+                        required
+                      />
+                    </div>
+                  </div>
+
+                  {!editingQuestion && targetLevelId === 'NEW' && (
+                    <div className="form-field">
+                      <label htmlFor="q-title">Judul level baru</label>
+                      <input
+                        id="q-title"
+                        type="text"
+                        placeholder="Contoh: Cerita Pengurangan Dasar"
+                        value={newTitle}
+                        onChange={(e) => setNewTitle(e.target.value)}
+                        required
+                      />
+                    </div>
+                  )}
+
+                  <div className="form-field">
+                    <label htmlFor="q-instruction">Instruksi</label>
+                    <input
+                      id="q-instruction"
+                      type="text"
+                      value={newInstruction}
+                      onChange={(e) => setNewInstruction(e.target.value)}
+                      required
+                    />
+                  </div>
+
+                  <div className="cards-editor">
+                    <div className="cards-editor-header">
+                      <span className="cards-editor-title">
+                        Kartu kalimat ({newCards.length})
+                      </span>
+                      <button
+                        type="button"
+                        className="btn-secondary btn-compact"
+                        onClick={handleAddCardRow}
+                      >
+                        + Tambah Kartu
+                      </button>
+                    </div>
+
+                    <div className="cards-editor-list">
+                      {newCards.map((card, idx) => (
+                        <div key={idx} className="card-editor-row">
+                          <input
+                            type="text"
+                            placeholder="Teks kalimat kartu..."
+                            value={card.sentence_text}
+                            onChange={(e) =>
+                              handleCardFieldChange(idx, 'sentence_text', e.target.value)
+                            }
+                            required
+                          />
+                          <select
+                            aria-label="Peran kartu"
+                            value={card.card_role}
+                            onChange={(e) =>
+                              handleCardFieldChange(idx, 'card_role', e.target.value)
+                            }
+                          >
+                            <option value="INITIAL">Keadaan Awal</option>
+                            <option value="CHANGE">Perubahan</option>
+                            <option value="QUESTION">Pertanyaan</option>
+                          </select>
+                          <input
+                            type="text"
+                            placeholder="Objek (mis. apel)"
+                            value={card.object_name}
+                            onChange={(e) =>
+                              handleCardFieldChange(idx, 'object_name', e.target.value)
+                            }
+                            required
+                          />
+                          <input
+                            type="number"
+                            min="0"
+                            placeholder={card.card_role === 'QUESTION' ? '-' : 'Angka'}
+                            value={card.card_role === 'QUESTION' ? '' : card.quantity}
+                            disabled={card.card_role === 'QUESTION'}
+                            onChange={(e) =>
+                              handleCardFieldChange(idx, 'quantity', e.target.value)
+                            }
+                            required={card.card_role !== 'QUESTION'}
+                          />
+                          <button
+                            type="button"
+                            className="btn-secondary btn-compact"
+                            disabled={newCards.length <= 3}
+                            onClick={() => handleRemoveCardRow(idx)}
+                            title="Hapus kartu"
+                          >
+                            Hapus
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  {questionNotice && (
+                    <div className={`feedback-box ${questionNotice.type}`}>
+                      {questionNotice.text}
+                    </div>
+                  )}
+
+                  <div className="question-form-actions">
+                    {editingQuestion && (
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        onClick={handleCancelEditQuestion}
+                      >
+                        Batal
+                      </button>
+                    )}
+                    <button type="submit" className="btn-primary" disabled={questionSaving}>
+                      {questionSaving
+                        ? 'Menyimpan...'
+                        : editingQuestion
+                        ? 'Simpan Perubahan'
+                        : 'Simpan Soal'}
+                    </button>
+                  </div>
+                </form>
+                )}
+              </div>
+
+              {/* DAFTAR SOAL TERSEDIA */}
+              <div className="card-box">
+                <h3 className="section-title">Daftar Level &amp; Soal ({adminLevels.length} level)</h3>
+                <div className="admin-levels-list">
+                  {adminLevels.map((lvl) => {
+                    const questions = lvl.questions ?? [];
+                    const isCollapsed = Boolean(collapsedLevelIds[lvl.id]);
+                    const toggleLevel = () =>
+                      setCollapsedLevelIds((prev) => ({ ...prev, [lvl.id]: !prev[lvl.id] }));
+
+                    return (
+                      <div key={lvl.id} className="admin-level-item">
+                        <div className={`admin-level-top ${isCollapsed ? 'is-collapsed' : ''}`}>
+                          <button
+                            type="button"
+                            className="level-collapse-trigger"
+                            aria-expanded={!isCollapsed}
+                            onClick={toggleLevel}
+                          >
+                            <span className="collapse-chevron" aria-hidden="true">
+                              {isCollapsed ? '▸' : '▾'}
+                            </span>
+                            <span className="badge">Level {lvl.level_number}</span>
+                            <strong className="admin-level-title">{lvl.title}</strong>
+                            <span className="level-stat-meta">
+                              {questions.length}/10 soal
+                            </span>
+                          </button>
+                          <div className="admin-header-actions">
+                            <button
+                              type="button"
+                              className="btn-secondary btn-compact"
+                              onClick={() => handleRenameLevel(lvl)}
+                            >
+                              Ubah Judul
+                            </button>
+                            <button
+                              type="button"
+                              className="btn-secondary btn-compact"
+                              onClick={() => handleDeleteLevel(lvl)}
+                            >
+                              Hapus Level
+                            </button>
+                          </div>
+                        </div>
+                        {!isCollapsed && (
+                          <ul className="admin-card-preview-list">
+                            {questions.map((q) => (
+                              <li key={q.id}>
+                                <span className="badge muted">Soal {q.question_number}</span>
+                                <span className="admin-card-sentence">
+                                  <strong>{q.target_equation}</strong> · {q.cards?.length ?? 0} kartu
+                                </span>
+                                <div className="admin-header-actions">
+                                  <button
+                                    type="button"
+                                    className="btn-secondary btn-compact"
+                                    onClick={() => handleStartEditQuestion(lvl, q)}
+                                  >
+                                    Edit
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="btn-secondary btn-compact"
+                                    onClick={() => handleDeleteQuestion(q)}
+                                  >
+                                    Hapus
+                                  </button>
+                                </div>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </>
+          ) : (
+            <>
+              {/* KPI ANALITIK NILAI */}
+              <div className="kpi-grid">
+                <div className="card-box kpi-card">
+                  <span className="kpi-label">Rata-rata Nilai</span>
+                  <strong className="kpi-value">{summary.avgScore}</strong>
+                  <span className="kpi-meta">Skala 0 – 100</span>
+                </div>
+                <div className="card-box kpi-card">
+                  <span className="kpi-label">Nilai Tertinggi</span>
+                  <strong className="kpi-value">{summary.highestScore}</strong>
+                  <span className="kpi-meta">Dari {summary.totalStudents} siswa</span>
+                </div>
+                <div className="card-box kpi-card">
+                  <span className="kpi-label">Nilai Terendah</span>
+                  <strong className="kpi-value">{summary.lowestScore}</strong>
+                  <span className="kpi-meta">{summary.notStartedCount} belum mulai</span>
+                </div>
+                <div className="card-box kpi-card">
+                  <span className="kpi-label">Rata-rata Ketuntasan</span>
+                  <strong className="kpi-value">{summary.avgCompletionRate}%</strong>
+                  <span className="kpi-meta">Rata-rata {summary.avgAttempts}x percobaan</span>
+                </div>
+              </div>
+
+              {/* GRAFIK DISTRIBUSI STATUS & PERFORMA LEVEL */}
+              <div className="analytics-grid">
+                <div className="card-box analytics-card">
+                  <h3 className="section-title">Distribusi Status Siswa</h3>
+                  <div className="distribution-list">
+                    {statusDistribution.map((item) => (
+                      <div key={item.label} className="distribution-row">
+                        <div className="distribution-top">
+                          <span className="distribution-label">{item.label}</span>
+                          <span className="distribution-meta">
+                            {item.count} siswa ({item.percent}%)
+                          </span>
+                        </div>
+                        <div className="progress-track">
+                          <div
+                            className={`progress-fill tone-${item.tone}`}
+                            style={{ width: `${item.percent}%` }}
+                          />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="card-box analytics-card">
+                  <h3 className="section-title">Kesulitan per Level</h3>
+                  <div className="distribution-list">
+                    {levelStats.map((lvl) => (
+                      <div key={lvl.id} className="distribution-row">
+                        <div className="distribution-top">
+                          <span className="distribution-label">
+                            Level {lvl.levelNumber} · {lvl.targetEquation}
+                          </span>
+                          <span className="distribution-meta">
+                            {lvl.completionRate}% tuntas · {lvl.avgAttempts}x coba
+                          </span>
+                        </div>
+                        <div className="progress-track">
+                          <div
+                            className="progress-fill"
+                            style={{ width: `${lvl.completionRate}%` }}
+                          />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {/* REKAP NILAI SISWA */}
+              <div className="card-box">
+                <div className="table-header-row">
+                  <div>
+                    <h3 className="section-title">Rekap Nilai Siswa</h3>
+                    <p className="score-rule-note">
+                      Aturan nilai: 100 per level tuntas pada percobaan pertama, -10 per percobaan
+                      ulang (minimal 60 jika tuntas).
+                    </p>
+                  </div>
+                  <a
+                    href={`${API_URL}/admin/export-csv`}
+                    download="nilai-monsakun.csv"
+                    className="btn-secondary btn-compact btn-link"
+                  >
+                    Ekspor CSV
+                  </a>
+                </div>
+
+                <div className="table-wrap">
+                  <table className="admin-table">
+                    <thead>
+                      <tr>
+                        <th>Siswa</th>
+                        <th className="num-col">Level selesai</th>
+                        <th className="num-col">Ketuntasan</th>
+                        <th className="num-col">Percobaan</th>
+                        <th className="num-col">Nilai</th>
+                        <th>Status</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {allStudents.length === 0 ? (
+                        <tr>
+                          <td colSpan={6} className="empty-table-cell">
+                            Belum ada data siswa
+                          </td>
+                        </tr>
+                      ) : (
+                        allStudents.map((s) => (
+                          <tr key={s.id}>
+                            <td><strong>{s.username}</strong></td>
+                            <td className="num-col">
+                              {s.completedLevels}/{s.totalLevels}
+                            </td>
+                            <td className="num-col">{s.completionRate}%</td>
+                            <td className="num-col">{s.totalAttempts}x</td>
+                            <td className="num-col">
+                              <strong>{s.score}</strong>
+                            </td>
+                            <td>
+                              <span className={statusBadgeClass(s.status)}>{s.status}</span>
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </>
+          )}
+        </main>
       </div>
     );
   }
@@ -557,38 +1521,70 @@ export default function App() {
       <div className="container">
         <header className="top-bar">
           <h2>Halo, {user?.username}</h2>
-          <button onClick={handleLogout} className="btn-secondary">Keluar</button>
+          <div className="admin-header-actions">
+            {user?.role === 'admin' && (
+              <button
+                type="button"
+                onClick={() => {
+                  fetchAdminDashboard();
+                  setView('admin');
+                }}
+                className="btn-secondary"
+              >
+                Kembali ke Admin
+              </button>
+            )}
+            <button type="button" onClick={handleLogout} className="btn-secondary">
+              Keluar
+            </button>
+          </div>
         </header>
 
-        <h3>Pilih Level Permainan</h3>
+        <h3 className="page-section-title">Pilih Level Permainan</h3>
         <div className="level-grid">
           {levels.map((lvl) => (
             <div key={lvl.id} className="card-box level-card">
               <div className="level-header">
                 <span className="badge">Level {lvl.level_number}</span>
-                {lvl.isCompleted && <span className="badge success">Selesai</span>}
+                {lvl.isCompleted ? (
+                  <span className="badge success">Selesai</span>
+                ) : (
+                  <span className="badge muted">
+                    {lvl.completedQuestions ?? 0}/{lvl.totalQuestions ?? 0} soal
+                  </span>
+                )}
               </div>
               <h4>{lvl.title}</h4>
-              <p>Target Rumus: <strong>{lvl.target_equation}</strong></p>
+              <p className="level-equation-line">
+                Progres <strong>{lvl.completedQuestions ?? 0}/{lvl.totalQuestions ?? 0} soal</strong>
+              </p>
               <button
                 className="btn-primary"
                 onClick={() => startLevel(lvl.id)}
               >
-                {lvl.isCompleted ? 'Mainkan Lagi' : 'Mulai Level'}
+                {lvl.isCompleted
+                  ? 'Mainkan Lagi'
+                  : (lvl.completedQuestions ?? 0) > 0
+                  ? 'Lanjutkan Level'
+                  : 'Mulai Level'}
               </button>
             </div>
           ))}
 
-          {/* Preview Level 2 (Terkunci untuk tahap berikutnya) */}
-          <div className="card-box level-card locked">
-            <div className="level-header">
-              <span className="badge">Level 2</span>
-              <span className="badge">Segera Hadir</span>
+          {/* Preview Level 2 hanya muncul jika baru ada 1 level */}
+          {levels.length < 2 && (
+            <div className="card-box level-card locked">
+              <div className="level-header">
+                <span className="badge muted">Level 2</span>
+                <span className="badge muted">Segera Hadir</span>
+              </div>
+              <h4>Cerita Pengurangan</h4>
+              <p className="level-equation-line">
+                Target rumus <strong>9 - 4 = 5</strong>
+              </p>
+              <button className="btn-secondary" disabled>Terkunci</button>
             </div>
-            <h4>Cerita Pengurangan</h4>
-            <p>Target Rumus: <strong>9 - 4 = 5</strong></p>
-            <button className="btn-secondary" disabled>Terkunci</button>
-          </div>
+          )}
         </div>
       </div>
     );
@@ -596,35 +1592,96 @@ export default function App() {
 
   // ================= TAMPILAN 3: GAME MONSAKUN =================
   const isDraggingActive = dragVisual?.phase === 'dragging';
+  const dockedDeckCards = deckCards.filter((c) => !cardCoords[c.id]);
+  const freeDeckCards = deckCards.filter((c) => Boolean(cardCoords[c.id]));
+  const hasFreeCards = freeDeckCards.length > 0;
 
   return (
-    <div className={`container ${isDraggingActive ? 'is-dragging-active' : ''}`}>
+    <div
+      ref={gameContainerRef}
+      className={`container game-container ${
+        isDraggingActive ? 'is-dragging-active' : ''
+      }`}
+    >
       <header className="top-bar">
-        <button
-          onClick={() => {
-            clearTransientAnimations();
-            setView('levels');
-          }}
-          className="btn-secondary"
-        >
-          &larr; Kembali ke Level
-        </button>
-        <span>Pemain: <strong>{user?.username}</strong></span>
+        <div className="admin-header-actions">
+          <button
+            type="button"
+            onClick={() => {
+              clearTransientAnimations();
+              setView('levels');
+            }}
+            className="btn-secondary"
+          >
+            &larr; Kembali ke Level
+          </button>
+          {user?.role === 'admin' && (
+            <button
+              type="button"
+              onClick={() => {
+                clearTransientAnimations();
+                fetchAdminDashboard();
+                setView('admin');
+              }}
+              className="btn-secondary"
+            >
+              Panel Admin
+            </button>
+          )}
+        </div>
+        <span className="player-chip">
+          Pemain: <strong>{user?.username}</strong>
+        </span>
       </header>
 
+      {/* NAVIGASI SOAL 1..10 */}
+      {levelQuestions.length > 0 && (
+        <div className="question-nav-bar" aria-label="Navigasi soal">
+          <span className="question-nav-label">
+            Soal {currentQuestionIdx + 1} dari {levelQuestions.length}
+          </span>
+          <div className="question-nav-pills">
+            {levelQuestions.map((q, idx) => (
+              <button
+                key={q.id}
+                type="button"
+                className={[
+                  'question-pill',
+                  idx === currentQuestionIdx ? 'active' : '',
+                  q.isCompleted ? 'is-done' : '',
+                ]
+                  .filter(Boolean)
+                  .join(' ')}
+                onClick={() => selectQuestion(idx)}
+                aria-current={idx === currentQuestionIdx ? 'step' : undefined}
+              >
+                {q.question_number}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
       <div className="card-box target-panel">
-        <h3>{currentLevel?.title}</h3>
-        <p>{currentLevel?.instruction}</p>
+        <div className="target-panel-copy">
+          <h3>
+            {currentLevel?.title} — Soal {currentQuestion?.question_number ?? 1}
+          </h3>
+          <p>{currentQuestion?.instruction ?? currentLevel?.instruction}</p>
+        </div>
         <div className="equation-box">
-          Target Operasi: <span>{currentLevel?.target_equation}</span>
+          Target operasi <span>{currentQuestion?.target_equation ?? currentLevel?.target_equation}</span>
         </div>
       </div>
 
-      {/* AREA 3 SLOT SUSUNAN KALIMAT */}
-      <div className="slots-section">
-        <h4>
-          Susun 3 Kartu Soal Cerita (Geser kartu ke kotak jawaban, atau klik untuk memilih/melepas):
-        </h4>
+      <div className="game-workspace">
+        <div className="game-slots-col">
+          {/* AREA 3 SLOT SUSUNAN KALIMAT */}
+          <div className="slots-section">
+            <h4 className="section-heading">
+              Susun 3 kartu soal cerita
+              <span className="section-hint">Geser ke kotak atau klik</span>
+            </h4>
         <div className={`slots-container ${slotsFullPulse ? 'slots-full-pulse' : ''}`}>
           {['1. Keadaan Awal', '2. Kejadian / Perubahan', '3. Pertanyaan'].map(
             (label, index) => {
@@ -704,7 +1761,7 @@ export default function App() {
                     <p className="slot-text slot-placeholder">
                       {isDropTarget
                         ? 'Lepaskan kartu untuk mengisi kotak ini...'
-                        : 'Geser atau klik kartu di bawah ke kotak ini...'}
+                        : 'Geser atau klik kartu ke kotak ini...'}
                     </p>
                   )}
                 </div>
@@ -737,22 +1794,53 @@ export default function App() {
         >
           Reset Slot
         </button>
-        <button className="btn-primary" onClick={handleCheckAnswer}>
-          Periksa Susunan
-        </button>
-      </div>
+            <button className="btn-primary" onClick={handleCheckAnswer}>
+              Periksa Susunan
+            </button>
+            {feedback?.isCorrect && currentQuestionIdx < levelQuestions.length - 1 && (
+              <button
+                type="button"
+                className="btn-primary"
+                onClick={() => selectQuestion(currentQuestionIdx + 1)}
+              >
+                Soal Berikutnya &rarr;
+              </button>
+            )}
+          </div>
+        </div>
 
-      {/* DEK KARTU PILIHAN */}
-      <div
-        className={`deck-section ${
-          isDraggingActive && dragVisual?.sourceType === 'slot' && dragVisual.hoveredSlotIndex === null
-            ? 'is-deck-return-target'
-            : ''
-        }`}
-      >
-        <h4>Pilihan Kartu Kalimat (Geser ke kotak jawaban atau klik untuk memilih):</h4>
+        {/* DEK KARTU PILIHAN */}
+        <div
+          className={`deck-section ${
+            isDraggingActive && dragVisual?.sourceType === 'slot' && dragVisual.hoveredSlotIndex === null
+              ? 'is-deck-return-target'
+              : ''
+          }`}
+        >
+        <div className="deck-header">
+          <h4 className="section-heading">
+            Pilihan kartu kalimat
+            <span className="section-hint">Bebas digeser ke mana saja</span>
+          </h4>
+          {hasFreeCards && (
+            <button
+              type="button"
+              className="btn-secondary btn-compact"
+              onClick={() => setCardCoords({})}
+            >
+              Rapikan Kartu
+            </button>
+          )}
+        </div>
         <div className="deck-grid">
-          {deckCards.map((card) => {
+          {dockedDeckCards.length === 0 && (
+            <p className="deck-empty-note">
+              {freeDeckCards.length > 0
+                ? 'Semua kartu sedang tersebar bebas di layar'
+                : 'Semua kartu sudah masuk ke kotak jawaban'}
+            </p>
+          )}
+          {dockedDeckCards.map((card) => {
             const isDragOrigin =
               dragVisual?.sourceType === 'deck' && dragVisual.card.id === card.id;
             const isReturning = returningDeckIds.includes(card.id);
@@ -784,7 +1872,47 @@ export default function App() {
             );
           })}
         </div>
+        </div>
       </div>
+
+      {/* KARTU PILIHAN YANG DITARUH BEBAS DI LAYAR */}
+      {freeDeckCards.map((card) => {
+        const pos = cardCoords[card.id];
+        const isDragOrigin =
+          dragVisual?.sourceType === 'deck' && dragVisual.card.id === card.id;
+
+        return (
+          <button
+            key={card.id}
+            ref={(el) => {
+              if (el) {
+                deckCardRefs.current[card.id] = el;
+              } else {
+                delete deckCardRefs.current[card.id];
+              }
+            }}
+            type="button"
+            className={[
+              'sentence-card',
+              'is-free-card',
+              isDragOrigin ? 'is-drag-origin' : '',
+            ]
+              .filter(Boolean)
+              .join(' ')}
+            style={{
+              left: `${pos.x}px`,
+              top: `${pos.y}px`,
+              width: `${pos.width}px`,
+              zIndex: pos.zIndex,
+            }}
+            onPointerDown={(e) => startPointerTracking(e, 'deck', card, null)}
+            onClick={() => handleSelectCard(card)}
+          >
+            <span className="card-grip" aria-hidden="true">⋮⋮</span>
+            <span className="card-text">{card.sentence_text}</span>
+          </button>
+        );
+      })}
 
       {/* OVERLAY ANIMASI KARTU TERBANG (KLIK / DROP KE SLOT / TUKAR SLOT) */}
       {flyingCards.map((item) => {
