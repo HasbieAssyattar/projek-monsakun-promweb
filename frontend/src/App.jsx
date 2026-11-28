@@ -24,10 +24,19 @@ const prefersReducedMotion = () =>
   typeof window !== 'undefined' &&
   window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
+const readSavedToken = () => {
+  try {
+    return localStorage.getItem('monsakun_token') || '';
+  } catch {
+    return '';
+  }
+};
+
 const readSavedUser = () => {
   try {
+    const token = localStorage.getItem('monsakun_token');
     const raw = localStorage.getItem('monsakun_user');
-    return raw ? JSON.parse(raw) : null;
+    return token && raw ? JSON.parse(raw) : null;
   } catch {
     return null;
   }
@@ -37,6 +46,7 @@ const isStaffRole = (role) => role === 'admin' || role === 'teacher';
 
 export default function App() {
   // Navigasi halaman: 'login' | 'levels' | 'game' | 'admin'
+  const [token, setToken] = useState(readSavedToken);
   const [user, setUser] = useState(readSavedUser);
   const [view, setView] = useState(() => {
     const saved = readSavedUser();
@@ -79,6 +89,7 @@ export default function App() {
   const [isQuestionFormOpen, setIsQuestionFormOpen] = useState(true);
   const [collapsedLevelIds, setCollapsedLevelIds] = useState({});
   const [targetLevelId, setTargetLevelId] = useState('NEW');
+  const [newLevelClassId, setNewLevelClassId] = useState('');
   const [newTitle, setNewTitle] = useState('');
   const [newEquation, setNewEquation] = useState('');
   const [newInstruction, setNewInstruction] = useState(
@@ -240,24 +251,57 @@ export default function App() {
     return null;
   }, []);
 
+  const authHeaders = useCallback(
+    (extra = {}, tokenOverride = null) => {
+      const activeToken = tokenOverride ?? token;
+      return {
+        ...(activeToken ? { Authorization: `Bearer ${activeToken}` } : {}),
+        ...extra,
+      };
+    },
+    [token]
+  );
+
+  const staffHeaders = authHeaders;
+
   // 2. Ambil Daftar Level & Kelas Siswa
-  const fetchLevels = useCallback(async (userId) => {
-    const [lvlRes, clsRes] = await Promise.all([
-      fetch(`${API_URL}/levels?userId=${userId}`),
-      fetch(`${API_URL}/student/classes?userId=${userId}`),
-    ]);
-    const [lvlData, clsData] = await Promise.all([lvlRes.json(), clsRes.json()]);
-    if (Array.isArray(lvlData)) setLevels(lvlData);
-    if (Array.isArray(clsData)) setStudentClasses(clsData);
-  }, []);
+  const fetchLevels = useCallback(
+    async (roleOverride = null, tokenOverride = null) => {
+      const activeRole = roleOverride ?? user?.role;
+      const headers = authHeaders({}, tokenOverride);
+      const requests = [fetch(`${API_URL}/levels`, { headers })];
+      if (activeRole === 'student') {
+        requests.push(fetch(`${API_URL}/student/classes`, { headers }));
+      }
+      const responses = await Promise.all(requests);
+      if (responses[0].status === 401) {
+        localStorage.removeItem('monsakun_token');
+        localStorage.removeItem('monsakun_user');
+        setToken('');
+        setUser(null);
+        setView('login');
+        return;
+      }
+      const lvlData = await responses[0].json();
+      if (Array.isArray(lvlData)) setLevels(lvlData);
+      if (responses[1]?.ok) {
+        const clsData = await responses[1].json();
+        if (Array.isArray(clsData)) setStudentClasses(clsData);
+      } else {
+        setStudentClasses([]);
+      }
+    },
+    [user?.role, authHeaders]
+  );
 
   // Ambil Data Dashboard Admin/Guru + Daftar Soal + Kelas (+ User jika admin)
   const fetchAdminDashboard = useCallback(
-    async (actorOverride = null, classIdOverride = undefined) => {
+    async (actorOverride = null, classIdOverride = undefined, tokenOverride = null) => {
       const actor = actorOverride || user;
-      if (!actor?.id || !isStaffRole(actor.role)) return;
+      const activeToken = tokenOverride ?? token;
+      if (!actor?.id || !isStaffRole(actor.role) || !activeToken) return;
       const activeClassId = classIdOverride !== undefined ? classIdOverride : selectedClassId;
-      const headers = { 'x-user-id': String(actor.id) };
+      const headers = authHeaders({}, activeToken);
       const dashQuery = activeClassId ? `?classId=${encodeURIComponent(activeClassId)}` : '';
 
       setAdminLoading(true);
@@ -273,6 +317,15 @@ export default function App() {
         }
 
         const responses = await Promise.all(requests);
+        if (responses.some((r) => r.status === 401)) {
+          localStorage.removeItem('monsakun_token');
+          localStorage.removeItem('monsakun_user');
+          setToken('');
+          setUser(null);
+          setView('login');
+          setLoginError('Sesi berakhir. Silakan login kembali.');
+          return;
+        }
         const payloads = await Promise.all(responses.map((r) => r.json()));
 
         if (!responses[0].ok) {
@@ -288,6 +341,9 @@ export default function App() {
         setAdminData(payloads[0]);
         setAdminLevels(payloads[1]);
         setAdminClasses(payloads[2]);
+        if (actor.role === 'teacher' && payloads[2].length > 0) {
+          setNewLevelClassId((prev) => prev || String(payloads[2][0].id));
+        }
         if (actor.role === 'admin' && responses[3]?.ok) {
           setAdminUsers(payloads[3]);
         }
@@ -297,16 +353,29 @@ export default function App() {
         setAdminLoading(false);
       }
     },
-    [user, selectedClassId]
+    [user, token, selectedClassId, authHeaders]
   );
 
-  const staffHeaders = useCallback(
-    (extra = {}) => ({
-      ...(user?.id ? { 'x-user-id': String(user.id) } : {}),
-      ...extra,
-    }),
-    [user?.id]
-  );
+  const handleDownloadCsv = async () => {
+    try {
+      const query = selectedClassId ? `?classId=${encodeURIComponent(selectedClassId)}` : '';
+      const res = await fetch(`${API_URL}/admin/export-csv${query}`, {
+        headers: authHeaders(),
+      });
+      if (!res.ok) throw new Error('Gagal mengunduh CSV.');
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'nilai-monsakun.csv';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setAdminError(err.message || 'Gagal mengunduh CSV.');
+    }
+  };
 
   const handleCreateClass = async (e) => {
     e.preventDefault();
@@ -363,14 +432,14 @@ export default function App() {
     try {
       const res = await fetch(`${API_URL}/student/join-class`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ userId: user.id, joinCode: joinCodeInput }),
+        headers: authHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ joinCode: joinCodeInput }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.message || data.error || 'Gagal bergabung ke kelas.');
       setJoinCodeInput('');
       setJoinNotice({ type: 'correct', text: data.message });
-      await fetchLevels(user.id);
+      await fetchLevels();
     } catch (err) {
       setJoinNotice({ type: 'wrong', text: err.message || 'Gagal bergabung ke kelas.' });
     }
@@ -514,6 +583,7 @@ export default function App() {
             title: newTitle,
             instruction: newInstruction,
             target_equation: newEquation,
+            class_id: newLevelClassId ? Number(newLevelClassId) : null,
             cards: newCards,
           }
         : {
@@ -601,13 +671,13 @@ export default function App() {
 
   // Muat data awal jika sesi login tersimpan
   useEffect(() => {
-    if (!user?.id) return;
+    if (!user?.id || !token) return;
     if (isStaffRole(user.role)) {
-      fetchAdminDashboard(user);
+      fetchAdminDashboard(user, undefined, token);
       return;
     }
-    fetchLevels(user.id).catch(() => {});
-  }, [user?.id, user?.role, fetchAdminDashboard, fetchLevels]);
+    fetchLevels(user.role, token).catch(() => {});
+  }, [user?.id, user?.role, token, fetchAdminDashboard, fetchLevels]);
 
   // 1. Fungsi Login
   const handleLogin = async (e) => {
@@ -622,15 +692,17 @@ export default function App() {
       const data = await res.json();
       if (!res.ok) return setLoginError(data.message || data.error || 'Gagal login.');
 
+      setToken(data.token);
       setUser(data.user);
       setSelectedClassId('');
       setAdminTab('overview');
+      localStorage.setItem('monsakun_token', data.token);
       localStorage.setItem('monsakun_user', JSON.stringify(data.user));
       if (isStaffRole(data.user.role)) {
-        await fetchAdminDashboard(data.user, '');
+        await fetchAdminDashboard(data.user, '', data.token);
         setView('admin');
       } else {
-        await fetchLevels(data.user.id);
+        await fetchLevels(data.user.role, data.token);
         setView('levels');
       }
     } catch {
@@ -640,7 +712,9 @@ export default function App() {
 
   const handleLogout = () => {
     clearTransientAnimations();
+    localStorage.removeItem('monsakun_token');
     localStorage.removeItem('monsakun_user');
+    setToken('');
     setUser(null);
     setView('login');
   };
@@ -648,7 +722,10 @@ export default function App() {
   // 3. Mulai Level Game (muat semua soal 1..10 di level)
   const startLevel = async (levelId) => {
     clearTransientAnimations();
-    const res = await fetch(`${API_URL}/levels/${levelId}?userId=${user?.id ?? ''}`);
+    const res = await fetch(`${API_URL}/levels/${levelId}`, {
+      headers: authHeaders(),
+    });
+    if (!res.ok) return;
     const data = await res.json();
     const questions = data.questions ?? [];
     const firstIncomplete = questions.findIndex((q) => !q.isCompleted);
@@ -961,9 +1038,8 @@ export default function App() {
     const slotCardIds = slots.map((s) => (s ? s.id : null));
     const res = await fetch(`${API_URL}/levels/${currentLevel.id}/check`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({
-        userId: user.id,
         questionId: currentQuestion.id,
         slotCardIds,
       }),
@@ -975,7 +1051,7 @@ export default function App() {
       setLevelQuestions((prev) =>
         prev.map((q, i) => (i === currentQuestionIdx ? { ...q, isCompleted: true } : q))
       );
-      fetchLevels(user.id);
+      fetchLevels();
     }
   };
 
@@ -1060,9 +1136,6 @@ export default function App() {
     };
 
     const isAdmin = user?.role === 'admin';
-    const csvExportUrl = `${API_URL}/admin/export-csv?userId=${user?.id ?? ''}${
-      selectedClassId ? `&classId=${encodeURIComponent(selectedClassId)}` : ''
-    }`;
 
     return (
       <div className="admin-shell">
@@ -1131,7 +1204,7 @@ export default function App() {
             <button
               type="button"
               onClick={async () => {
-                await fetchLevels(user.id);
+                await fetchLevels();
                 setView('levels');
               }}
               className="btn-secondary btn-full"
@@ -1191,13 +1264,9 @@ export default function App() {
                 </select>
               )}
               {adminTab === 'analytics' && (
-                <a
-                  href={csvExportUrl}
-                  download="nilai-monsakun.csv"
-                  className="btn-primary btn-link"
-                >
+                <button type="button" onClick={handleDownloadCsv} className="btn-primary">
                   Unduh Nilai CSV
-                </a>
+                </button>
               )}
               <button
                 type="button"
@@ -1560,16 +1629,40 @@ export default function App() {
                   </div>
 
                   {!editingQuestion && targetLevelId === 'NEW' && (
-                    <div className="form-field">
-                      <label htmlFor="q-title">Judul level baru</label>
-                      <input
-                        id="q-title"
-                        type="text"
-                        placeholder="Contoh: Cerita Pengurangan Dasar"
-                        value={newTitle}
-                        onChange={(e) => setNewTitle(e.target.value)}
-                        required
-                      />
+                    <div className="question-meta-grid">
+                      <div className="form-field">
+                        <label htmlFor="q-title">Judul level baru</label>
+                        <input
+                          id="q-title"
+                          type="text"
+                          placeholder="Contoh: Cerita Pengurangan Dasar"
+                          value={newTitle}
+                          onChange={(e) => setNewTitle(e.target.value)}
+                          required
+                        />
+                      </div>
+                      <div className="form-field">
+                        <label htmlFor="q-class">
+                          {isAdmin ? 'Kategori / Kelas' : 'Kelas tujuan'}
+                        </label>
+                        <select
+                          id="q-class"
+                          className="form-select"
+                          value={newLevelClassId}
+                          onChange={(e) => setNewLevelClassId(e.target.value)}
+                          required={!isAdmin}
+                        >
+                          {isAdmin && <option value="">Soal Utama (Semua Siswa)</option>}
+                          {!isAdmin && adminClasses.length === 0 && (
+                            <option value="">Buat kelas dulu di menu Kelas</option>
+                          )}
+                          {adminClasses.map((cls) => (
+                            <option key={cls.id} value={String(cls.id)}>
+                              {cls.name} ({cls.join_code})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
                     </div>
                   )}
 
@@ -1715,11 +1808,11 @@ export default function App() {
                               {isCollapsed ? '▸' : '▾'}
                             </span>
                             <span className="badge">Level {lvl.level_number}</span>
-                            {isAdmin && (
-                              <span className={lvl.is_main ? 'badge success' : 'badge warning'}>
-                                {lvl.is_main ? 'Soal Utama' : `Guru: ${lvl.creator_name || '-'}`}
-                              </span>
-                            )}
+                            <span className={lvl.is_main ? 'badge success' : 'badge warning'}>
+                              {lvl.is_main
+                                ? 'Soal Utama'
+                                : `Kelas: ${lvl.class_name || '-'}`}
+                            </span>
                             <strong className="admin-level-title">{lvl.title}</strong>
                             <span className="level-stat-meta">
                               {questions.length}/10 soal
@@ -1862,13 +1955,13 @@ export default function App() {
                       ulang (minimal 60 jika tuntas).
                     </p>
                   </div>
-                  <a
-                    href={csvExportUrl}
-                    download="nilai-monsakun.csv"
-                    className="btn-secondary btn-compact btn-link"
+                  <button
+                    type="button"
+                    onClick={handleDownloadCsv}
+                    className="btn-secondary btn-compact"
                   >
                     Ekspor CSV
-                  </a>
+                  </button>
                 </div>
 
                 <div className="table-wrap">
@@ -1979,9 +2072,17 @@ export default function App() {
           </div>
         )}
 
-        <h3 className="page-section-title">Pilih Level Permainan</h3>
-        <div className="level-grid">
-          {levels.map((lvl) => (
+        {(() => {
+          const mainLevels = levels.filter((lvl) => !lvl.class_id);
+          const classLevels = levels.filter((lvl) => Boolean(lvl.class_id));
+          const classGroups = classLevels.reduce((acc, lvl) => {
+            const key = lvl.class_name || `Kelas #${lvl.class_id}`;
+            if (!acc[key]) acc[key] = [];
+            acc[key].push(lvl);
+            return acc;
+          }, {});
+
+          const renderLevelCard = (lvl) => (
             <div key={lvl.id} className="card-box level-card">
               <div className="level-header">
                 <span className="badge">Level {lvl.level_number}</span>
@@ -1997,10 +2098,7 @@ export default function App() {
               <p className="level-equation-line">
                 Progres <strong>{lvl.completedQuestions ?? 0}/{lvl.totalQuestions ?? 0} soal</strong>
               </p>
-              <button
-                className="btn-primary"
-                onClick={() => startLevel(lvl.id)}
-              >
+              <button className="btn-primary" onClick={() => startLevel(lvl.id)}>
                 {lvl.isCompleted
                   ? 'Mainkan Lagi'
                   : (lvl.completedQuestions ?? 0) > 0
@@ -2008,23 +2106,32 @@ export default function App() {
                   : 'Mulai Level'}
               </button>
             </div>
-          ))}
+          );
 
-          {/* Preview Level 2 hanya muncul jika baru ada 1 level */}
-          {levels.length < 2 && (
-            <div className="card-box level-card locked">
-              <div className="level-header">
-                <span className="badge muted">Level 2</span>
-                <span className="badge muted">Segera Hadir</span>
-              </div>
-              <h4>Cerita Pengurangan</h4>
-              <p className="level-equation-line">
-                Target rumus <strong>9 - 4 = 5</strong>
-              </p>
-              <button className="btn-secondary" disabled>Terkunci</button>
-            </div>
-          )}
-        </div>
+          return (
+            <>
+              {mainLevels.length > 0 && (
+                <>
+                  <h3 className="page-section-title">Soal Utama</h3>
+                  <div className="level-grid">{mainLevels.map(renderLevelCard)}</div>
+                </>
+              )}
+
+              {Object.entries(classGroups).map(([className, groupLevels]) => (
+                <div key={className} style={{ marginTop: mainLevels.length > 0 ? 28 : 0 }}>
+                  <h3 className="page-section-title">Soal Kelas — {className}</h3>
+                  <div className="level-grid">{groupLevels.map(renderLevelCard)}</div>
+                </div>
+              ))}
+
+              {levels.length === 0 && (
+                <p className="admin-subtitle">
+                  Belum ada soal yang tersedia.
+                </p>
+              )}
+            </>
+          );
+        })()}
       </div>
     );
   }
