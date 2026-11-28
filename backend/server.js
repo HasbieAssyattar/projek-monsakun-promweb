@@ -17,7 +17,7 @@ app.use(
   cors({
     origin: (origin, cb) => {
       if (!origin || allowedOrigins.includes(origin)) return cb(null, true);
-      return cb(new Error('Origin tidak diizinkan oleh CORS'));
+      return cb(null, false);
     },
   })
 );

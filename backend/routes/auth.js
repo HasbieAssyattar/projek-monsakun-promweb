@@ -12,6 +12,11 @@ const authAttemptsByIp = new Map();
 function authRateLimit(req, res, next) {
   const ip = req.ip || req.socket?.remoteAddress || 'unknown';
   const now = Date.now();
+  if (authAttemptsByIp.size > 1000) {
+    for (const [key, val] of authAttemptsByIp) {
+      if (now - val.windowStart >= AUTH_WINDOW_MS) authAttemptsByIp.delete(key);
+    }
+  }
   const entry = authAttemptsByIp.get(ip);
   if (!entry || now - entry.windowStart >= AUTH_WINDOW_MS) {
     authAttemptsByIp.set(ip, { windowStart: now, count: 1 });
