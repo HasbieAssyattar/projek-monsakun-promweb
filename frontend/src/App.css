@@ -3129,6 +3129,215 @@
   }
 }
 
+/* =========================================================
+   MONI MASCOT GPU-ONLY ANIMATION RIG (transform & opacity)
+   ========================================================= */
+@keyframes moniSwitchIn {
+  from {
+    opacity: 0;
+    transform: scale(0.94) translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes moniBreathe {
+  0%, 100% { transform: translateY(0) scaleY(1); }
+  50% { transform: translateY(-4px) scaleY(1.015); }
+}
+
+@keyframes moniTailWag {
+  0%, 100% { transform: rotate(0deg); }
+  35% { transform: rotate(7deg); }
+  70% { transform: rotate(-5deg); }
+}
+
+@keyframes moniBlink {
+  0%, 44%, 48%, 100% { transform: scaleY(1); }
+  46% { transform: scaleY(0.12); }
+}
+
+@keyframes moniJump {
+  0%, 100% { transform: translateY(0) scale(1); }
+  35% { transform: translateY(-12px) scale(1.03); }
+  55% { transform: translateY(0) scale(0.97, 1.03); }
+  72% { transform: translateY(-4px) scale(1.01); }
+}
+
+@keyframes moniShadowJump {
+  0%, 100% { transform: scaleX(1); opacity: 1; }
+  35% { transform: scaleX(0.76); opacity: 0.55; }
+}
+
+@keyframes moniProudNod {
+  0%, 100% { transform: translateY(0) rotate(0deg); }
+  40% { transform: translateY(-4px) rotate(-2deg); }
+  75% { transform: translateY(1px) rotate(1deg); }
+}
+
+@keyframes moniHeadTilt {
+  0%, 100% { transform: rotate(-11deg); }
+  50% { transform: rotate(-4deg); }
+}
+
+@keyframes moniChinThink {
+  0%, 100% { transform: rotate(0deg) translateY(0); }
+  50% { transform: rotate(-2.5deg) translateY(-2px); }
+}
+
+@keyframes moniSurpriseHop {
+  0% { transform: translateY(0) scale(1); }
+  28% { transform: translateY(-9px) scale(1.04); }
+  60% { transform: translateY(0) scale(0.98); }
+  100% { transform: translateY(0) scale(1); }
+}
+
+@keyframes moniConfusedWobble {
+  0%, 100% { transform: rotate(7deg); }
+  30% { transform: rotate(11deg); }
+  70% { transform: rotate(3deg); }
+}
+
+@keyframes moniPeekSway {
+  0%, 100% { transform: translateX(0) rotate(0deg); }
+  50% { transform: translateX(3px) rotate(2deg); }
+}
+
+@keyframes moniFxFloat {
+  0%, 100% { transform: translateY(0) scale(1); opacity: 1; }
+  50% { transform: translateY(-6px) scale(1.06); opacity: 0.92; }
+}
+
+@keyframes moniFxTwinkle {
+  0%, 100% { transform: scale(1) rotate(0deg); opacity: 1; }
+  50% { transform: scale(1.16) rotate(12deg); opacity: 0.8; }
+}
+
+.moni-anim svg {
+  overflow: visible;
+}
+
+.moni-switch {
+  animation: moniSwitchIn 240ms var(--ease-spring);
+}
+
+.moni-anim .moni-tail {
+  transform-box: fill-box;
+  transform-origin: 18% 82%;
+  animation: moniTailWag 2.4s ease-in-out infinite;
+}
+
+.moni-anim .moni-eyes {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: moniBlink 3.8s ease-in-out infinite;
+}
+
+.moni-anim .moni-shadow {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.moni-anim .moni-head {
+  transform-box: fill-box;
+  transform-origin: 50% 85%;
+}
+
+.moni-anim .moni-fx {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.moni-anim.mood-welcome svg,
+.moni-anim.mood-guiding svg,
+.moni-anim.mood-cheerful svg,
+.moni-anim.mood-encouraging svg {
+  animation: moniBreathe 2.8s ease-in-out infinite;
+}
+
+.moni-anim.mood-cheerful .moni-fx {
+  animation: moniFxTwinkle 2.2s ease-in-out infinite;
+}
+
+.moni-anim.mood-happy svg,
+.moni-anim.mood-overjoyed svg,
+.moni-anim.mood-champion svg {
+  animation: moniJump 1.4s var(--ease-spring) infinite;
+}
+
+.moni-anim.mood-overjoyed .moni-shadow {
+  animation: moniShadowJump 1.4s var(--ease-spring) infinite;
+}
+
+.moni-anim.mood-overjoyed .moni-fx {
+  animation: moniFxTwinkle 1.4s ease-in-out infinite;
+}
+
+.moni-anim.mood-overjoyed .moni-eyes,
+.moni-anim.mood-proud .moni-eyes,
+.moni-anim.mood-surprised .moni-eyes {
+  animation: none;
+}
+
+.moni-anim.mood-proud .moni-head {
+  animation: moniProudNod 2.1s ease-in-out infinite;
+}
+
+.moni-anim.mood-proud .moni-arms {
+  transform-box: fill-box;
+  transform-origin: 35% 75%;
+  animation: moniFxFloat 1.9s var(--ease-spring) infinite;
+}
+
+.moni-anim.mood-proud .moni-fx {
+  animation: moniFxTwinkle 1.8s ease-in-out infinite;
+}
+
+.moni-anim.mood-curious .moni-head {
+  transform-origin: 119px 110px;
+  animation: moniHeadTilt 2.6s ease-in-out infinite;
+}
+
+.moni-anim.mood-curious .moni-fx {
+  animation: moniFxFloat 2.2s ease-in-out infinite;
+}
+
+.moni-anim.mood-thinking svg,
+.moni-anim.mood-chin_think .moni-head {
+  animation: moniChinThink 2.6s ease-in-out infinite;
+}
+
+.moni-anim.mood-chin_think .moni-fx {
+  animation: moniFxFloat 2.1s ease-in-out infinite;
+}
+
+.moni-anim.mood-surprised svg {
+  animation: moniSurpriseHop 1.4s var(--ease-spring) infinite;
+}
+
+.moni-anim.mood-surprised .moni-fx {
+  animation: moniFxTwinkle 1.1s ease-in-out infinite;
+}
+
+.moni-anim.mood-confused .moni-head {
+  transform-origin: 119px 110px;
+  animation: moniConfusedWobble 2.2s ease-in-out infinite;
+}
+
+.moni-anim.mood-confused .moni-fx {
+  animation: moniFxFloat 2s ease-in-out infinite;
+}
+
+.moni-anim.mood-peek_password .moni-head {
+  animation: moniPeekSway 2.4s ease-in-out infinite;
+}
+
+.moni-anim.mood-peek_password .moni-fx {
+  animation: moniFxFloat 2.2s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
