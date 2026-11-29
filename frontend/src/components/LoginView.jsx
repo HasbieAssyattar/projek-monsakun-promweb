@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { SvgArt, MoniMascot, UIIcons, useToasts, ToastRegion } from './MonsakunAssets';
+import { SvgArt, MoniMascot, MonsakunLogo, UIIcons, useToasts, ToastRegion } from './MonsakunAssets';
 
 const DEMO_ACCOUNTS = {
   student: { username: 'siswa1', password: '123456', label: 'Siswa (siswa1)' },
@@ -84,12 +84,7 @@ export default function LoginView({ apiUrl, onAuthSuccess, externalError = '' })
       <aside className="auth-hero">
         <SvgArt name="scene_login_bg" className="auth-hero-bg" />
         <div className="auth-hero-top">
-          <div className="mk-brand-mark">
-            <div className="mk-brand-icon">{UIIcons.foxMark}</div>
-            <div>
-              <span className="mk-brand-title">MONSAKUN</span>
-            </div>
-          </div>
+          <MonsakunLogo variant="horizontal" size="md" />
         </div>
 
         <div className="auth-hero-center">
@@ -109,10 +104,7 @@ export default function LoginView({ apiUrl, onAuthSuccess, externalError = '' })
       <main className="auth-panel-wrap view-animate">
         <div className="auth-form-box">
           <div className="auth-mobile-header">
-            <div className="mk-brand-mark" style={{ marginBottom: 12 }}>
-              <div className="mk-brand-icon">{UIIcons.foxMark}</div>
-              <span className="mk-brand-title">MONSAKUN</span>
-            </div>
+            <MonsakunLogo variant="horizontal" size="md" style={{ marginBottom: 12 }} />
             <MoniMascot name={loginMascotPose} style={{ width: 112, height: 112 }} />
           </div>
 

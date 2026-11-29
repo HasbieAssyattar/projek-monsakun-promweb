@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import ClassesTab from './ClassesTab';
 import QuestionsTab from './QuestionsTab';
-import { UIIcons, ConfirmDialog, useToasts, ToastRegion } from './MonsakunAssets';
+import { MonsakunLogo, UIIcons, ConfirmDialog, useToasts, ToastRegion } from './MonsakunAssets';
 
 export default function StaffDashboard({
   apiUrl,
@@ -219,13 +219,11 @@ export default function StaffDashboard({
     <div className="admin-shell">
       <aside className="admin-sidebar">
         <div className="sidebar-brand">
-          <div className="mk-brand-mark">
-            <div className="mk-brand-icon">{UIIcons.foxMark}</div>
-            <div>
-              <span className="mk-brand-title">MONSAKUN</span>
-              <div className="mk-brand-sub">{isAdmin ? 'Panel Guru & Admin' : 'Panel Guru'}</div>
-            </div>
-          </div>
+          <MonsakunLogo
+            variant="horizontal"
+            size="md"
+            subtitle={isAdmin ? 'Panel Guru & Admin' : 'Panel Guru'}
+          />
         </div>
 
         <nav className="sidebar-nav" aria-label="Menu panel">

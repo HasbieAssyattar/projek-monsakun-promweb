@@ -269,6 +269,33 @@
   user-select: none;
 }
 
+.mk-brand-mark.is-stacked {
+  flex-direction: column;
+  text-align: center;
+  gap: 8px;
+}
+
+.mk-logo-badge {
+  flex-shrink: 0;
+  filter: drop-shadow(0 3px 8px rgba(37, 99, 235, 0.2));
+  transition: transform 160ms var(--ease-spring);
+}
+
+.mk-brand-mark:hover .mk-logo-badge {
+  transform: scale(1.05) rotate(-2deg);
+}
+
+.mk-brand-text {
+  display: flex;
+  flex-direction: column;
+  text-align: left;
+}
+
+.mk-brand-mark.is-stacked .mk-brand-text {
+  align-items: center;
+  text-align: center;
+}
+
 .mk-brand-icon {
   width: 40px;
   height: 40px;
@@ -287,6 +314,23 @@
   letter-spacing: 0.02em;
   line-height: 1.1;
   color: var(--text-primary);
+}
+
+.mk-brand-mark.size-sm .mk-brand-title {
+  font-size: 17px;
+  letter-spacing: 0.03em;
+}
+
+.mk-brand-mark.is-inverse .mk-brand-title {
+  color: #FFFFFF;
+}
+
+.mk-brand-mark.is-inverse .mk-brand-sub {
+  color: #DBEAFE;
+}
+
+.mk-brand-mark.is-inverse .mk-logo-badge {
+  filter: drop-shadow(0 4px 10px rgba(15, 23, 42, 0.22));
 }
 
 .mk-brand-sub {

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import {
   SvgArt,
   MoniMascot,
+  MonsakunLogo,
   UIIcons,
   BadgeMedal,
   TutorialModal,
@@ -114,7 +115,7 @@ export default function StudentLevelsView({
     <div className="student-shell">
       <aside className="student-sidebar">
         <div className="student-sidebar-cap">
-          <div className="student-sidebar-brand">MONSAKUN</div>
+          <MonsakunLogo variant="inverse" size="sm" />
         </div>
         <div className="student-profile-block">
           <div className="student-avatar-ring">

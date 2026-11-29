@@ -2,6 +2,8 @@
 import { useState, useCallback } from 'react';
 
 const RAW_SVGS = {
+  "logo_moni_mark": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 128 128\" width=\"128\" height=\"128\" fill=\"none\"><rect x=\"4\" y=\"8\" width=\"120\" height=\"116\" rx=\"30\" fill=\"#1D4ED8\"/><rect x=\"4\" y=\"4\" width=\"120\" height=\"114\" rx=\"30\" fill=\"#2563EB\"/><circle cx=\"64\" cy=\"64\" r=\"46\" fill=\"#3B82F6\" opacity=\"0.45\"/><path d=\"M104 16 L106.5 22 L112.5 24.5 L106.5 27 L104 33 L101.5 27 L95.5 24.5 L101.5 22 Z\" fill=\"#FACC15\"/><path d=\"M35 55 L26 21 C25 15 32 12 37 16 L60 36 Z\" fill=\"#F59E0B\"/><path d=\"M26 21 C25 15 32 12 37 16 L44 22 L31 32 Z\" fill=\"#1E293B\"/><path d=\"M38 50 L34 28 L52 42 Z\" fill=\"#FFFBF2\"/><path d=\"M93 55 L102 21 C103 15 96 12 91 16 L68 36 Z\" fill=\"#F59E0B\"/><path d=\"M102 21 C103 15 96 12 91 16 L84 22 L97 32 Z\" fill=\"#1E293B\"/><path d=\"M90 50 L94 28 L76 42 Z\" fill=\"#FFFBF2\"/><path d=\"M26 67 C26 44 43 32 64 32 C85 32 102 44 102 67 C102 85 88 99 64 99 C40 99 26 85 26 67 Z\" fill=\"#FBBF24\"/><path d=\"M28 71 L20 76 L31 82 Z\" fill=\"#FFFBF2\"/><path d=\"M100 71 L108 76 L97 82 Z\" fill=\"#FFFBF2\"/><path d=\"M28 71 C36 66 46 71 54 74 C60 71 68 71 74 74 C82 71 92 66 100 71 C97 88 84 99 64 99 C44 99 31 88 28 71 Z\" fill=\"#FFFBF2\"/><path d=\"M58 33 L64 24 L70 33 Z\" fill=\"#F59E0B\"/><path d=\"M36 96 C46 104 82 104 92 96 C95 103 91 112 82 114 C72 116 56 116 46 114 C37 112 33 103 36 96 Z\" fill=\"#FB7185\"/><rect x=\"54\" y=\"100\" width=\"20\" height=\"11\" rx=\"5.5\" fill=\"#F43F5E\"/><circle cx=\"47\" cy=\"63\" r=\"14.5\" fill=\"#E0F2FE\" fill-opacity=\"0.65\" stroke=\"#1D4ED8\" stroke-width=\"4.5\"/><circle cx=\"81\" cy=\"63\" r=\"14.5\" fill=\"#E0F2FE\" fill-opacity=\"0.65\" stroke=\"#1D4ED8\" stroke-width=\"4.5\"/><path d=\"M61.5 63 Q64 60 66.5 63\" stroke=\"#1D4ED8\" stroke-width=\"4.5\" stroke-linecap=\"round\"/><circle cx=\"47.5\" cy=\"63\" r=\"5\" fill=\"#1E293B\"/><circle cx=\"49.5\" cy=\"60.8\" r=\"1.9\" fill=\"#FFFFFF\"/><circle cx=\"80.5\" cy=\"63\" r=\"5\" fill=\"#1E293B\"/><circle cx=\"82.5\" cy=\"60.8\" r=\"1.9\" fill=\"#FFFFFF\"/><ellipse cx=\"34\" cy=\"77\" rx=\"5.2\" ry=\"3\" fill=\"#FB7185\" opacity=\"0.55\"/><ellipse cx=\"94\" cy=\"77\" rx=\"5.2\" ry=\"3\" fill=\"#FB7185\" opacity=\"0.55\"/><path d=\"M59 74 C59 71.8 69 71.8 69 74 C69 77 66.2 80 64 80 C61.8 80 59 77 59 74 Z\" fill=\"#1E293B\"/><path d=\"M55 84 Q64 92 73 84\" stroke=\"#1E293B\" stroke-width=\"3.2\" stroke-linecap=\"round\"/></svg>",
+  "logo_moni_mark_inverse": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 128 128\" width=\"128\" height=\"128\" fill=\"none\"><rect x=\"4\" y=\"8\" width=\"120\" height=\"116\" rx=\"30\" fill=\"#DBEAFE\"/><rect x=\"4\" y=\"4\" width=\"120\" height=\"114\" rx=\"30\" fill=\"#FFFBF2\"/><circle cx=\"64\" cy=\"64\" r=\"46\" fill=\"#FEF9C3\" opacity=\"0.7\"/><path d=\"M104 16 L106.5 22 L112.5 24.5 L106.5 27 L104 33 L101.5 27 L95.5 24.5 L101.5 22 Z\" fill=\"#F59E0B\"/><path d=\"M35 55 L26 21 C25 15 32 12 37 16 L60 36 Z\" fill=\"#F59E0B\"/><path d=\"M26 21 C25 15 32 12 37 16 L44 22 L31 32 Z\" fill=\"#1E293B\"/><path d=\"M38 50 L34 28 L52 42 Z\" fill=\"#FFFBF2\"/><path d=\"M93 55 L102 21 C103 15 96 12 91 16 L68 36 Z\" fill=\"#F59E0B\"/><path d=\"M102 21 C103 15 96 12 91 16 L84 22 L97 32 Z\" fill=\"#1E293B\"/><path d=\"M90 50 L94 28 L76 42 Z\" fill=\"#FFFBF2\"/><path d=\"M26 67 C26 44 43 32 64 32 C85 32 102 44 102 67 C102 85 88 99 64 99 C40 99 26 85 26 67 Z\" fill=\"#FBBF24\"/><path d=\"M28 71 L20 76 L31 82 Z\" fill=\"#FFFBF2\"/><path d=\"M100 71 L108 76 L97 82 Z\" fill=\"#FFFBF2\"/><path d=\"M28 71 C36 66 46 71 54 74 C60 71 68 71 74 74 C82 71 92 66 100 71 C97 88 84 99 64 99 C44 99 31 88 28 71 Z\" fill=\"#FFFBF2\"/><path d=\"M58 33 L64 24 L70 33 Z\" fill=\"#F59E0B\"/><path d=\"M36 96 C46 104 82 104 92 96 C95 103 91 112 82 114 C72 116 56 116 46 114 C37 112 33 103 36 96 Z\" fill=\"#FB7185\"/><rect x=\"54\" y=\"100\" width=\"20\" height=\"11\" rx=\"5.5\" fill=\"#F43F5E\"/><circle cx=\"47\" cy=\"63\" r=\"14.5\" fill=\"#E0F2FE\" fill-opacity=\"0.65\" stroke=\"#2563EB\" stroke-width=\"4.5\"/><circle cx=\"81\" cy=\"63\" r=\"14.5\" fill=\"#E0F2FE\" fill-opacity=\"0.65\" stroke=\"#2563EB\" stroke-width=\"4.5\"/><path d=\"M61.5 63 Q64 60 66.5 63\" stroke=\"#2563EB\" stroke-width=\"4.5\" stroke-linecap=\"round\"/><circle cx=\"47.5\" cy=\"63\" r=\"5\" fill=\"#1E293B\"/><circle cx=\"49.5\" cy=\"60.8\" r=\"1.9\" fill=\"#FFFFFF\"/><circle cx=\"80.5\" cy=\"63\" r=\"5\" fill=\"#1E293B\"/><circle cx=\"82.5\" cy=\"60.8\" r=\"1.9\" fill=\"#FFFFFF\"/><ellipse cx=\"34\" cy=\"77\" rx=\"5.2\" ry=\"3\" fill=\"#FB7185\" opacity=\"0.55\"/><ellipse cx=\"94\" cy=\"77\" rx=\"5.2\" ry=\"3\" fill=\"#FB7185\" opacity=\"0.55\"/><path d=\"M59 74 C59 71.8 69 71.8 69 74 C69 77 66.2 80 64 80 C61.8 80 59 77 59 74 Z\" fill=\"#1E293B\"/><path d=\"M55 84 Q64 92 73 84\" stroke=\"#1E293B\" stroke-width=\"3.2\" stroke-linecap=\"round\"/></svg>",
   "badges_shelf_6": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 840 120\" width=\"840\" height=\"120\" fill=\"none\"><g transform=\"translate(24, 12)\"><circle cx=\"48\" cy=\"48\" r=\"42\" fill=\"#FFE4E6\"/><circle cx=\"48\" cy=\"48\" r=\"34\" fill=\"#FB7185\"/><path d=\"M48 28 L53 41 L67 42 L56 51 L59 64 L48 57 L37 64 L40 51 L29 42 L43 41 Z\" fill=\"#FACC15\"/></g><g transform=\"translate(160, 12)\"><circle cx=\"48\" cy=\"48\" r=\"42\" fill=\"#DBEAFE\"/><circle cx=\"48\" cy=\"48\" r=\"34\" fill=\"#2563EB\"/><path d=\"M36 42 H52 M44 34 V50\" stroke=\"#FACC15\" stroke-width=\"5.5\" stroke-linecap=\"round\"/><path d=\"M46 60 H62\" stroke=\"#FFFFFF\" stroke-width=\"5.5\" stroke-linecap=\"round\"/></g><g transform=\"translate(296, 12)\"><circle cx=\"48\" cy=\"48\" r=\"42\" fill=\"#D1FAE5\"/><circle cx=\"48\" cy=\"48\" r=\"34\" fill=\"#10B981\"/><path d=\"M30 60 L27 38 L40 48 L48 32 L56 48 L69 38 L66 60 Z\" fill=\"#FACC15\"/></g><g transform=\"translate(432, 12)\" opacity=\"0.45\"><circle cx=\"48\" cy=\"48\" r=\"42\" fill=\"#E2E8F0\"/><circle cx=\"48\" cy=\"48\" r=\"34\" fill=\"#CBD5E1\"/><path d=\"M36 36 L60 60 M60 36 L36 60\" stroke=\"#64748B\" stroke-width=\"6\" stroke-linecap=\"round\"/></g><g transform=\"translate(568, 12)\" opacity=\"0.45\"><circle cx=\"48\" cy=\"48\" r=\"42\" fill=\"#E2E8F0\"/><circle cx=\"48\" cy=\"48\" r=\"34\" fill=\"#CBD5E1\"/><path d=\"M34 48 H62\" stroke=\"#64748B\" stroke-width=\"6\" stroke-linecap=\"round\"/><circle cx=\"48\" cy=\"36\" r=\"4.5\" fill=\"#64748B\"/><circle cx=\"48\" cy=\"60\" r=\"4.5\" fill=\"#64748B\"/></g><g transform=\"translate(704, 12)\" opacity=\"0.45\"><circle cx=\"48\" cy=\"48\" r=\"42\" fill=\"#E2E8F0\"/><circle cx=\"48\" cy=\"48\" r=\"34\" fill=\"#CBD5E1\"/><path d=\"M34 32 H62 L59 52 C58 59 53 62 48 62 C43 62 38 59 37 52 Z\" fill=\"#64748B\"/><rect x=\"40\" y=\"64\" width=\"16\" height=\"5\" rx=\"2.5\" fill=\"#64748B\"/></g></svg>",
   "bookr_emblem_coin": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 120 120\" width=\"120\" height=\"120\" fill=\"none\"><circle cx=\"60\" cy=\"62\" r=\"46\" fill=\"#F59E0B\"/><circle cx=\"60\" cy=\"58\" r=\"46\" fill=\"#FACC15\"/><circle cx=\"60\" cy=\"58\" r=\"36\" stroke=\"#FFFBF2\" stroke-width=\"4\" stroke-dasharray=\"140 28\" stroke-linecap=\"round\"/><path d=\"M60 32 L67 48 L84 50 L71 61 L75 78 L60 69 L45 78 L49 61 L36 50 L53 48 Z\" fill=\"#FFFBF2\"/></svg>",
   "bookr_emblem_crown": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 130 110\" width=\"130\" height=\"110\" fill=\"none\"><g transform=\"rotate(-7 65 55)\"><path d=\"M18 84 L12 30 L44 54 L65 18 L86 54 L118 30 L112 84 C112 90 107 94 101 94 H29 C23 94 18 90 18 84 Z\" fill=\"#FACC15\"/><path d=\"M65 18 L86 54 L118 30 L112 84 C112 90 107 94 101 94 H65 V18 Z\" fill=\"#F59E0B\" opacity=\"0.28\"/><circle cx=\"12\" cy=\"28\" r=\"6\" fill=\"#FEF08A\"/><circle cx=\"65\" cy=\"16\" r=\"7\" fill=\"#FEF08A\"/><circle cx=\"118\" cy=\"28\" r=\"6\" fill=\"#FEF08A\"/><rect x=\"26\" y=\"76\" width=\"78\" height=\"9\" rx=\"4.5\" fill=\"#F59E0B\" opacity=\"0.45\"/></g></svg>",
@@ -65,6 +67,55 @@ export function MoniMascot({ name = 'moni_07_cheerful', className = '', style, a
       className={`${animClasses} ${className}`.trim()}
       style={style}
     />
+  );
+}
+
+export function MonsakunLogo({
+  variant = 'horizontal',
+  size = 'md',
+  subtitle = '',
+  className = '',
+  style,
+}) {
+  const isInverse = variant === 'inverse';
+  const isStacked = variant === 'stacked';
+  const isMarkOnly = variant === 'mark';
+  const markName = isInverse ? 'logo_moni_mark_inverse' : 'logo_moni_mark';
+  const iconPx = size === 'sm' ? 36 : size === 'lg' ? 56 : 44;
+
+  if (isMarkOnly) {
+    return (
+      <SvgArt
+        name={markName}
+        className={`mk-logo-badge ${className}`.trim()}
+        style={{ width: iconPx, height: iconPx, ...style }}
+      />
+    );
+  }
+
+  return (
+    <div
+      className={[
+        'mk-brand-mark',
+        isInverse ? 'is-inverse' : '',
+        isStacked ? 'is-stacked' : '',
+        `size-${size}`,
+        className,
+      ]
+        .filter(Boolean)
+        .join(' ')}
+      style={style}
+    >
+      <SvgArt
+        name={markName}
+        className="mk-logo-badge"
+        style={{ width: iconPx, height: iconPx }}
+      />
+      <div className="mk-brand-text">
+        <span className="mk-brand-title">MONSAKUN</span>
+        {subtitle && <div className="mk-brand-sub">{subtitle}</div>}
+      </div>
+    </div>
   );
 }
 

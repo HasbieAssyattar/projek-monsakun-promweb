@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 460 128" width="460" height="128" fill="none">
+  <rect x="4" y="8" width="120" height="116" rx="30" fill="#1D4ED8"/>
+  <rect x="4" y="4" width="120" height="114" rx="30" fill="#2563EB"/>
+  <circle cx="64" cy="64" r="46" fill="#3B82F6" opacity="0.45"/>
+  <path d="M104 16 L106.5 22 L112.5 24.5 L106.5 27 L104 33 L101.5 27 L95.5 24.5 L101.5 22 Z" fill="#FACC15"/>
+  <path d="M35 55 L26 21 C25 15 32 12 37 16 L60 36 Z" fill="#F59E0B"/>
+  <path d="M26 21 C25 15 32 12 37 16 L44 22 L31 32 Z" fill="#1E293B"/>
+  <path d="M38 50 L34 28 L52 42 Z" fill="#FFFBF2"/>
+  <path d="M93 55 L102 21 C103 15 96 12 91 16 L68 36 Z" fill="#F59E0B"/>
+  <path d="M102 21 C103 15 96 12 91 16 L84 22 L97 32 Z" fill="#1E293B"/>
+  <path d="M90 50 L94 28 L76 42 Z" fill="#FFFBF2"/>
+  <path d="M26 67 C26 44 43 32 64 32 C85 32 102 44 102 67 C102 85 88 99 64 99 C40 99 26 85 26 67 Z" fill="#FBBF24"/>
+  <path d="M28 71 L20 76 L31 82 Z" fill="#FFFBF2"/>
+  <path d="M100 71 L108 76 L97 82 Z" fill="#FFFBF2"/>
+  <path d="M28 71 C36 66 46 71 54 74 C60 71 68 71 74 74 C82 71 92 66 100 71 C97 88 84 99 64 99 C44 99 31 88 28 71 Z" fill="#FFFBF2"/>
+  <path d="M58 33 L64 24 L70 33 Z" fill="#F59E0B"/>
+  <path d="M36 96 C46 104 82 104 92 96 C95 103 91 112 82 114 C72 116 56 116 46 114 C37 112 33 103 36 96 Z" fill="#FB7185"/>
+  <rect x="54" y="100" width="20" height="11" rx="5.5" fill="#F43F5E"/>
+  <circle cx="47" cy="63" r="14.5" fill="#E0F2FE" fill-opacity="0.65" stroke="#1D4ED8" stroke-width="4.5"/>
+  <circle cx="81" cy="63" r="14.5" fill="#E0F2FE" fill-opacity="0.65" stroke="#1D4ED8" stroke-width="4.5"/>
+  <path d="M61.5 63 Q64 60 66.5 63" stroke="#1D4ED8" stroke-width="4.5" stroke-linecap="round"/>
+  <circle cx="47.5" cy="63" r="5" fill="#1E293B"/>
+  <circle cx="49.5" cy="60.8" r="1.9" fill="#FFFFFF"/>
+  <circle cx="80.5" cy="63" r="5" fill="#1E293B"/>
+  <circle cx="82.5" cy="60.8" r="1.9" fill="#FFFFFF"/>
+  <ellipse cx="34" cy="77" rx="5.2" ry="3" fill="#FB7185" opacity="0.55"/>
+  <ellipse cx="94" cy="77" rx="5.2" ry="3" fill="#FB7185" opacity="0.55"/>
+  <path d="M59 74 C59 71.8 69 71.8 69 74 C69 77 66.2 80 64 80 C61.8 80 59 77 59 74 Z" fill="#1E293B"/>
+  <path d="M55 84 Q64 92 73 84" stroke="#1E293B" stroke-width="3.2" stroke-linecap="round"/>
+  <text x="148" y="68" fill="#1E293B" font-family="Poppins, system-ui, -apple-system, sans-serif" font-size="44" font-weight="800" letter-spacing="1.2">MONSAKUN</text>
+  <text x="150" y="98" fill="#2563EB" font-family="Nunito Sans, system-ui, -apple-system, sans-serif" font-size="16" font-weight="700">Susun Cerita, Kuasai Matematika</text>
+</svg>
