@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { UIIcons, ConfirmDialog } from './MonsakunAssets';
 
 export default function ClassesTab({
   apiUrl,
@@ -8,12 +9,19 @@ export default function ClassesTab({
   authHeaders,
   onClearSelectedClass,
   onRefresh,
+  pushToast,
 }) {
   const [newClassName, setNewClassName] = useState('');
   const [classNotice, setClassNotice] = useState(null);
   const [copiedCode, setCopiedCode] = useState('');
   const [expandedClassId, setExpandedClassId] = useState(null);
   const [classMembersMap, setClassMembersMap] = useState({});
+  const [confirmDialog, setConfirmDialog] = useState(null);
+
+  const notify = (text, tone = 'success') => {
+    setClassNotice({ type: tone === 'coral' ? 'wrong' : 'correct', text });
+    if (pushToast) pushToast(text, tone);
+  };
 
   const fetchClassMembers = async (classId) => {
     try {
@@ -24,7 +32,7 @@ export default function ClassesTab({
       const data = await res.json();
       setClassMembersMap((prev) => ({ ...prev, [classId]: data }));
     } catch {
-      // Abaikan error sementara
+      // Ignore transient error
     }
   };
 
@@ -49,80 +57,89 @@ export default function ClassesTab({
       const data = await res.json();
       if (!res.ok) throw new Error(data.message || data.error || 'Gagal membuat kelas.');
       setNewClassName('');
-      setClassNotice({
-        type: 'correct',
-        text: `Kelas "${data.name}" dibuat dengan kode ${data.join_code}.`,
-      });
+      notify(`Kelas "${data.name}" dibuat dengan kode ${data.join_code}.`);
       await onRefresh();
     } catch (err) {
-      setClassNotice({ type: 'wrong', text: err.message });
+      notify(err.message || 'Gagal membuat kelas.', 'coral');
     }
   };
 
-  const handleDeleteClass = async (cls) => {
-    if (!window.confirm(`Hapus kelas "${cls.name}" (${cls.join_code}) beserta soal di dalamnya?`)) {
-      return;
-    }
-    try {
-      const res = await fetch(`${apiUrl}/classes/${cls.id}`, {
-        method: 'DELETE',
-        headers: authHeaders(),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.message || data.error || 'Gagal menghapus kelas.');
-      const cleared = String(cls.id) === selectedClassId;
-      if (cleared) onClearSelectedClass();
-      if (expandedClassId === cls.id) setExpandedClassId(null);
-      setClassNotice({ type: 'correct', text: `Kelas "${cls.name}" berhasil dihapus.` });
-      await onRefresh(cleared ? '' : undefined);
-    } catch (err) {
-      setClassNotice({ type: 'wrong', text: err.message });
-    }
+  const handleDeleteClass = (cls) => {
+    setConfirmDialog({
+      title: `Hapus Kelas "${cls.name}"?`,
+      message: `Kelas berkode ${cls.join_code} beserta seluruh soal kelas di dalamnya akan ikut dihapus.`,
+      confirmLabel: 'Hapus Kelas',
+      onConfirm: async () => {
+        try {
+          const res = await fetch(`${apiUrl}/classes/${cls.id}`, {
+            method: 'DELETE',
+            headers: authHeaders(),
+          });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.message || data.error || 'Gagal menghapus kelas.');
+          const cleared = String(cls.id) === selectedClassId;
+          if (cleared) onClearSelectedClass();
+          if (expandedClassId === cls.id) setExpandedClassId(null);
+          notify(`Kelas "${cls.name}" berhasil dihapus.`);
+          await onRefresh(cleared ? '' : undefined);
+        } catch (err) {
+          notify(err.message || 'Gagal menghapus kelas.', 'coral');
+        }
+      },
+    });
   };
 
-  const handleRemoveMember = async (classId, member) => {
-    if (!window.confirm(`Keluarkan siswa "${member.username}" dari kelas ini?`)) return;
-    try {
-      const res = await fetch(`${apiUrl}/classes/${classId}/members/${member.id}`, {
-        method: 'DELETE',
-        headers: authHeaders(),
-      });
-      if (!res.ok) throw new Error('Gagal mengeluarkan siswa.');
-      setClassNotice({
-        type: 'correct',
-        text: `Siswa "${member.username}" dikeluarkan dari kelas.`,
-      });
-      await Promise.all([fetchClassMembers(classId), onRefresh()]);
-    } catch (err) {
-      setClassNotice({ type: 'wrong', text: err.message });
-    }
+  const handleRemoveMember = (classId, member) => {
+    setConfirmDialog({
+      title: `Keluarkan "${member.username}"?`,
+      message: 'Siswa ini akan dikeluarkan dari daftar anggota kelas.',
+      confirmLabel: 'Keluarkan Siswa',
+      onConfirm: async () => {
+        try {
+          const res = await fetch(`${apiUrl}/classes/${classId}/members/${member.id}`, {
+            method: 'DELETE',
+            headers: authHeaders(),
+          });
+          if (!res.ok) throw new Error('Gagal mengeluarkan siswa.');
+          notify(`Siswa "${member.username}" dikeluarkan dari kelas.`);
+          await Promise.all([fetchClassMembers(classId), onRefresh()]);
+        } catch (err) {
+          notify(err.message || 'Gagal mengeluarkan siswa.', 'coral');
+        }
+      },
+    });
   };
 
-  const handleResetMemberProgress = async (classId, member) => {
-    if (!window.confirm(`Reset seluruh progres "${member.username}" pada soal kelas ini?`)) return;
-    try {
-      const res = await fetch(`${apiUrl}/classes/${classId}/members/${member.id}/reset`, {
-        method: 'POST',
-        headers: authHeaders(),
-      });
-      if (!res.ok) throw new Error('Gagal mereset progres siswa.');
-      setClassNotice({
-        type: 'correct',
-        text: `Progres "${member.username}" di kelas ini telah direset.`,
-      });
-      await Promise.all([fetchClassMembers(classId), onRefresh()]);
-    } catch (err) {
-      setClassNotice({ type: 'wrong', text: err.message });
-    }
+  const handleResetMemberProgress = (classId, member) => {
+    setConfirmDialog({
+      title: `Reset Progres "${member.username}"?`,
+      message: 'Seluruh progres pengerjaan siswa pada soal kelas ini akan dikembalikan ke nol.',
+      confirmLabel: 'Ya, Reset Progres',
+      tone: 'primary',
+      onConfirm: async () => {
+        try {
+          const res = await fetch(`${apiUrl}/classes/${classId}/members/${member.id}/reset`, {
+            method: 'POST',
+            headers: authHeaders(),
+          });
+          if (!res.ok) throw new Error('Gagal mereset progres siswa.');
+          notify(`Progres "${member.username}" di kelas ini telah direset.`);
+          await Promise.all([fetchClassMembers(classId), onRefresh()]);
+        } catch (err) {
+          notify(err.message || 'Gagal mereset progres siswa.', 'coral');
+        }
+      },
+    });
   };
 
   const handleCopyCode = async (code) => {
     try {
       await navigator.clipboard?.writeText(code);
       setCopiedCode(code);
+      if (pushToast) pushToast(`Kode kelas ${code} disalin ke papan klip`);
       setTimeout(() => setCopiedCode((prev) => (prev === code ? '' : prev)), 1600);
     } catch {
-      // Abaikan
+      // Ignore clipboard error
     }
   };
 
@@ -136,14 +153,15 @@ export default function ClassesTab({
             <input
               id="new-class-name"
               type="text"
-              placeholder="Contoh: Kelas 2B — Matematika"
+              placeholder="Contoh: Kelas 5A Matematika"
               value={newClassName}
               onChange={(e) => setNewClassName(e.target.value)}
               required
             />
           </div>
           <button type="submit" className="btn-primary">
-            Buat Kelas
+            {UIIcons.plus}
+            <span>Buat Kelas &amp; Kode Otomatis</span>
           </button>
         </form>
         {classNotice && (
@@ -175,17 +193,18 @@ export default function ClassesTab({
                     <div className="admin-header-actions">
                       <button
                         type="button"
-                        className="btn-secondary btn-compact"
+                        className="btn-soft btn-compact"
                         onClick={() => handleToggleMembers(cls.id)}
                       >
-                        {isExpanded ? 'Tutup Anggota' : 'Anggota'}
+                        {isExpanded ? 'Tutup Anggota' : 'Lihat Anggota'}
                       </button>
                       <button
                         type="button"
-                        className="btn-secondary btn-compact"
+                        className="btn-danger-soft"
                         onClick={() => handleDeleteClass(cls)}
                       >
-                        Hapus
+                        {UIIcons.trash}
+                        <span>Hapus</span>
                       </button>
                     </div>
                   </div>
@@ -194,10 +213,11 @@ export default function ClassesTab({
                     <span className="class-code-value">{cls.join_code}</span>
                     <button
                       type="button"
-                      className="btn-secondary btn-compact"
+                      className="btn-soft btn-soft-blue btn-compact"
                       onClick={() => handleCopyCode(cls.join_code)}
                     >
-                      {copiedCode === cls.join_code ? 'Tersalin' : 'Salin Kode'}
+                      {UIIcons.copy}
+                      <span>{copiedCode === cls.join_code ? 'Tersalin' : 'Salin Kode'}</span>
                     </button>
                   </div>
 
@@ -218,14 +238,14 @@ export default function ClassesTab({
                               <div className="admin-header-actions">
                                 <button
                                   type="button"
-                                  className="btn-secondary btn-compact"
+                                  className="btn-outline btn-compact"
                                   onClick={() => handleResetMemberProgress(cls.id, m)}
                                 >
                                   Reset
                                 </button>
                                 <button
                                   type="button"
-                                  className="btn-secondary btn-compact"
+                                  className="btn-danger-soft"
                                   onClick={() => handleRemoveMember(cls.id, m)}
                                 >
                                   Keluarkan
@@ -243,6 +263,8 @@ export default function ClassesTab({
           </div>
         )}
       </div>
+
+      <ConfirmDialog dialog={confirmDialog} onClose={() => setConfirmDialog(null)} />
     </>
   );
 }

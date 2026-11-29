@@ -1,4 +1,12 @@
 import { useState } from 'react';
+import {
+  SvgArt,
+  UIIcons,
+  BadgeMedal,
+  TutorialModal,
+  useToasts,
+  ToastRegion,
+} from './MonsakunAssets';
 
 export default function StudentLevelsView({
   apiUrl,
@@ -12,26 +20,28 @@ export default function StudentLevelsView({
   onLogout,
 }) {
   const [joinCodeInput, setJoinCodeInput] = useState('');
-  const [joinNotice, setJoinNotice] = useState(null);
+  const [tutorialOpen, setTutorialOpen] = useState(false);
+  const { toasts, pushToast } = useToasts();
 
   const isStaff = user?.role === 'admin' || user?.role === 'teacher';
+  const roleLabel = user?.role === 'admin' ? 'Admin' : user?.role === 'teacher' ? 'Guru' : 'Siswa';
 
   const handleJoinClass = async (e) => {
     e.preventDefault();
-    setJoinNotice(null);
+    if (!joinCodeInput.trim()) return;
     try {
       const res = await fetch(`${apiUrl}/student/join-class`, {
         method: 'POST',
         headers: authHeaders({ 'Content-Type': 'application/json' }),
-        body: JSON.stringify({ joinCode: joinCodeInput }),
+        body: JSON.stringify({ joinCode: joinCodeInput.trim() }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.message || data.error || 'Gagal bergabung ke kelas.');
       setJoinCodeInput('');
-      setJoinNotice({ type: 'correct', text: data.message });
+      pushToast(data.message || 'Berhasil bergabung ke kelas!');
       await onRefreshLevels();
     } catch (err) {
-      setJoinNotice({ type: 'wrong', text: err.message || 'Gagal bergabung ke kelas.' });
+      pushToast(err.message || 'Gagal bergabung ke kelas.', 'coral');
     }
   };
 
@@ -44,100 +54,373 @@ export default function StudentLevelsView({
     return acc;
   }, {});
 
-  const renderLevelCard = (lvl) => (
-    <div key={lvl.id} className="card-box level-card">
-      <div className="level-header">
-        <span className="badge">Level {lvl.level_number}</span>
-        {lvl.isCompleted ? (
-          <span className="badge success">Selesai</span>
-        ) : (
-          <span className="badge muted">
-            {lvl.completedQuestions ?? 0}/{lvl.totalQuestions ?? 0} soal
-          </span>
-        )}
-      </div>
-      <h4>{lvl.title}</h4>
-      <p className="level-equation-line">
-        Progres <strong>{lvl.completedQuestions ?? 0}/{lvl.totalQuestions ?? 0} soal</strong>
-      </p>
-      <button type="button" className="btn-primary" onClick={() => onStartLevel(lvl.id)}>
-        {lvl.isCompleted
-          ? 'Mainkan Lagi'
-          : (lvl.completedQuestions ?? 0) > 0
-          ? 'Lanjutkan Level'
-          : 'Mulai Level'}
-      </button>
-    </div>
+  // Aggregate real stats from levels API
+  const totalQuestionsAll = levels.reduce((sum, l) => sum + (Number(l.totalQuestions) || 0), 0);
+  const completedQuestionsAll = levels.reduce(
+    (sum, l) => sum + (Number(l.completedQuestions) || 0),
+    0
   );
+  const completedLevelsAll = levels.filter((l) => Boolean(l.isCompleted)).length;
+  const completedMainLevels = mainLevels.filter((l) => Boolean(l.isCompleted)).length;
+
+  // Dynamic Unlockable Badges from real progress
+  const badges = [
+    { id: 'b1', name: 'Langkah Awal', icon: 'star', unlocked: completedQuestionsAll >= 1 },
+    {
+      id: 'b2',
+      name: 'Ahli Level 1',
+      icon: 'plusminus',
+      unlocked: Boolean(mainLevels[0]?.isCompleted),
+    },
+    { id: 'b3', name: '10 Soal Tuntas', icon: 'crown', unlocked: completedQuestionsAll >= 10 },
+    {
+      id: 'b4',
+      name: 'Ahli Level 2',
+      icon: 'mul',
+      unlocked: Boolean(mainLevels[1]?.isCompleted),
+    },
+    {
+      id: 'b5',
+      name: 'Aktif di Kelas',
+      icon: 'div',
+      unlocked: studentClasses.length >= 1 || classLevels.some((l) => l.completedQuestions > 0),
+    },
+    {
+      id: 'b6',
+      name: 'Juara Semua',
+      icon: 'cup',
+      unlocked: mainLevels.length > 0 && completedMainLevels >= mainLevels.length,
+    },
+  ];
+  const unlockedCount = badges.filter((b) => b.unlocked).length;
+
+  // Active quest banner level
+  const bannerLevel =
+    mainLevels.find((l) => !l.isCompleted) ||
+    classLevels.find((l) => !l.isCompleted) ||
+    mainLevels[0] ||
+    levels[0] ||
+    null;
+
+  const bannerTotal = Number(bannerLevel?.totalQuestions) || 10;
+  const bannerDone = Number(bannerLevel?.completedQuestions) || 0;
+  const bannerRemain = Math.max(0, bannerTotal - bannerDone);
+
+  const primaryClassLabel =
+    studentClasses[0]?.name || (isStaff ? 'Mode Pratinjau' : 'Siswa MONSAKUN');
 
   return (
-    <div className="container">
-      <header className="top-bar">
-        <h2>Halo, {user?.username}</h2>
-        <div className="admin-header-actions">
-          {isStaff && (
-            <button type="button" onClick={onOpenStaffPanel} className="btn-secondary">
-              {user?.role === 'admin' ? 'Kembali ke Admin' : 'Kembali ke Panel Guru'}
+    <div className="student-shell">
+      <aside className="student-sidebar">
+        <div className="student-sidebar-cap">
+          <div className="student-sidebar-brand">MONSAKUN</div>
+        </div>
+        <div className="student-profile-block">
+          <div className="student-avatar-ring">
+            <SvgArt name="moni_01_welcome" />
+          </div>
+          <div className="student-user-name">{user?.username}</div>
+          <div className="student-user-meta">
+            {primaryClassLabel} · {roleLabel}
+          </div>
+        </div>
+
+        <nav className="student-nav-list" aria-label="Menu Siswa">
+          <button type="button" className="student-nav-btn active">
+            {UIIcons.home}
+            <span>Beranda</span>
+          </button>
+          <button
+            type="button"
+            className="student-nav-btn"
+            onClick={() => setTutorialOpen(true)}
+          >
+            {UIIcons.help}
+            <span>Cara Main</span>
+          </button>
+        </nav>
+
+        {isStaff && (
+          <div className="student-staff-shortcut">
+            <button type="button" className="student-staff-btn" onClick={onOpenStaffPanel}>
+              {UIIcons.monitor}
+              <span>{user?.role === 'admin' ? 'Panel Admin' : 'Panel Guru'}</span>
             </button>
-          )}
-          <button type="button" onClick={onLogout} className="btn-secondary">
-            Keluar
+          </div>
+        )}
+
+        <div className="student-sidebar-foot">
+          <button type="button" className="logout-btn" onClick={onLogout}>
+            {UIIcons.logout}
+            <span>Keluar</span>
           </button>
         </div>
-      </header>
+      </aside>
 
-      {user?.role === 'student' && (
-        <div className="card-box join-class-panel">
-          <h3 className="section-title">Kelas Saya</h3>
-          <form className="join-class-row" onSubmit={handleJoinClass}>
-            <input
-              type="text"
-              className="join-class-input"
-              placeholder="KODE KELAS"
-              maxLength={12}
-              value={joinCodeInput}
-              onChange={(e) => setJoinCodeInput(e.target.value.toUpperCase())}
-              required
-            />
-            <button type="submit" className="btn-primary">
-              Gabung Kelas
-            </button>
-          </form>
-          {joinNotice && (
-            <div className={`feedback-box ${joinNotice.type}`}>{joinNotice.text}</div>
-          )}
-          {studentClasses.length > 0 && (
-            <div className="joined-classes-list">
-              {studentClasses.map((cls) => (
-                <div key={cls.id} className="joined-class-chip">
-                  <strong>{cls.name}</strong>
-                  <span>
-                    · {cls.join_code} · Guru: {cls.teacher_name}
-                  </span>
-                </div>
-              ))}
+      <main className="student-main view-animate">
+        <h1 className="page-greet-title">Halo, {user?.username}!</h1>
+        <p className="page-greet-sub">Siap menyusun soal cerita hari ini?</p>
+
+        {bannerLevel && (
+          <section className="hero-quest-banner">
+            <div className="quest-banner-content">
+              <div className="quest-seg-row">
+                {Array.from({ length: Math.min(12, Math.max(1, bannerTotal)) }).map((_, i) => (
+                  <span key={i} className={`quest-seg-pill ${i < bannerDone ? 'done' : ''}`} />
+                ))}
+                <span className="quest-seg-label num">
+                  {bannerDone} / {bannerTotal} soal Level {bannerLevel.level_number}
+                </span>
+              </div>
+              <h2 className="quest-banner-title">
+                {bannerRemain > 0
+                  ? `Semangat! Tinggal ${bannerRemain} soal lagi untuk menuntaskan ${bannerLevel.title}.`
+                  : `Luar biasa! Seluruh soal pada ${bannerLevel.title} telah kamu tuntaskan!`}
+              </h2>
+              <button
+                type="button"
+                className="btn-gold-3d btn-sm"
+                onClick={() => onStartLevel(bannerLevel.id)}
+              >
+                {bannerDone > 0 && !bannerLevel.isCompleted
+                  ? `Lanjutkan Level ${bannerLevel.level_number}`
+                  : bannerLevel.isCompleted
+                  ? 'Mainkan Lagi'
+                  : `Mulai Level ${bannerLevel.level_number}`}
+              </button>
             </div>
-          )}
+            <SvgArt name="moni_01_welcome" className="quest-banner-mascot" />
+          </section>
+        )}
+
+        <section className="bookr-stats-grid" aria-label="Ringkasan Belajar">
+          <div className="bookr-stat-card coral">
+            <span className="bookr-stat-label">Soal Tuntas</span>
+            <span className="bookr-stat-value num">
+              {completedQuestionsAll} / {totalQuestionsAll}
+            </span>
+            <SvgArt name="bookr_emblem_coin" className="bookr-stat-emblem" />
+          </div>
+          <div className="bookr-stat-card blue">
+            <span className="bookr-stat-label">Level Selesai</span>
+            <span className="bookr-stat-value num">
+              {completedLevelsAll} dari {levels.length}
+            </span>
+            <SvgArt name="bookr_emblem_crown" className="bookr-stat-emblem" />
+          </div>
+          <div className="bookr-stat-card emerald">
+            <span className="bookr-stat-label">Lencana Terbuka</span>
+            <span className="bookr-stat-value num">
+              {unlockedCount} / {badges.length}
+            </span>
+            <SvgArt name="bookr_emblem_trophy" className="bookr-stat-emblem" />
+          </div>
+        </section>
+
+        {user?.role === 'student' && (
+          <section className="join-class-bar" aria-label="Gabung Kelas">
+            <form className="join-class-form-inline" onSubmit={handleJoinClass}>
+              <span className="join-class-title">Gabung Kelas</span>
+              <input
+                type="text"
+                className="join-code-input"
+                placeholder="KODE 6 DIGIT"
+                maxLength={12}
+                value={joinCodeInput}
+                onChange={(e) => setJoinCodeInput(e.target.value.toUpperCase())}
+                required
+              />
+              <button
+                type="submit"
+                className="btn-primary"
+                style={{ minHeight: 42, padding: '0 20px', borderRadius: 12 }}
+              >
+                Gabung
+              </button>
+            </form>
+
+            {studentClasses.length > 0 && (
+              <>
+                <div className="join-divider" />
+                <div className="joined-chips-wrap">
+                  <span className="joined-meta-label">Kelas diikuti:</span>
+                  {studentClasses.map((cls, idx) => (
+                    <span
+                      key={cls.id}
+                      className={`class-chip ${idx % 2 === 0 ? 'blue' : 'violet'}`}
+                    >
+                      {cls.name} · {cls.join_code} · Guru: {cls.teacher_name}
+                    </span>
+                  ))}
+                </div>
+              </>
+            )}
+          </section>
+        )}
+
+        {mainLevels.length > 0 && (
+          <>
+            <div className="sec-head">
+              <h2 className="sec-title">Soal Utama</h2>
+              <span className="sec-meta">Semua level terbuka · pilih untuk mulai</span>
+            </div>
+            <section className="levels-adventure-grid">
+              {mainLevels.map((lvl, idx) => {
+                const themeIdx = (idx % 3) + 1;
+                const done = Number(lvl.completedQuestions) || 0;
+                const total = Number(lvl.totalQuestions) || 0;
+                const isDone = Boolean(lvl.isCompleted);
+                const isStarted = done > 0 && !isDone;
+
+                return (
+                  <article
+                    key={lvl.id}
+                    className={`adventure-card lvl-${themeIdx}`}
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => onStartLevel(lvl.id)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        onStartLevel(lvl.id);
+                      }
+                    }}
+                  >
+                    <div className="adventure-card-top">
+                      <div className="adv-status-pill num">
+                        {isDone ? (
+                          <>
+                            {UIIcons.check}
+                            <span>Tuntas</span>
+                          </>
+                        ) : isStarted ? (
+                          <span>
+                            Sedang Dikerjakan {done}/{total}
+                          </span>
+                        ) : (
+                          <span>Belum Mulai</span>
+                        )}
+                      </div>
+                      <div className="adv-meta-kicker num">
+                        LEVEL {lvl.level_number} · {isDone ? `${total}/${total}` : total} SOAL
+                      </div>
+                      <h3 className="adv-card-title">{lvl.title}</h3>
+                    </div>
+
+                    <div className="adventure-card-cta">
+                      {isStarted ? (
+                        <span className="btn-gold-3d btn-sm">Lanjutkan Level</span>
+                      ) : (
+                        <span className="btn-white-pill">
+                          {isDone ? 'Mainkan Lagi' : 'Mulai Level'}
+                        </span>
+                      )}
+                    </div>
+
+                    <SvgArt name={`scene_level_${themeIdx}`} className="adventure-scene-art" />
+                  </article>
+                );
+              })}
+            </section>
+          </>
+        )}
+
+        {Object.entries(classGroups).map(([className, groupLevels]) => (
+          <div key={className}>
+            <div className="sec-head">
+              <div style={{ display: 'flex', alignItems: 'baseline', gap: 12, flexWrap: 'wrap' }}>
+                <h2 className="sec-title">Soal Kelas</h2>
+                <span className="sec-meta">{className}</span>
+              </div>
+            </div>
+            <section className="class-levels-grid">
+              {groupLevels.map((lvl, idx) => {
+                const done = Number(lvl.completedQuestions) || 0;
+                const total = Number(lvl.totalQuestions) || 0;
+                const isDone = Boolean(lvl.isCompleted);
+                const isStarted = done > 0 && !isDone;
+
+                return (
+                  <article key={lvl.id} className="class-level-card">
+                    <div className="class-level-left">
+                      <div className={`class-level-icon ${idx % 2 === 0 ? 'blue' : 'violet'}`}>
+                        {idx % 2 === 0 ? UIIcons.book : UIIcons.bolt}
+                      </div>
+                      <div>
+                        <h3 className="class-level-name">
+                          Level {lvl.level_number} · {lvl.title}
+                        </h3>
+                        <p className="class-level-sub num">
+                          {isDone
+                            ? `Tuntas ${total}/${total} soal`
+                            : isStarted
+                            ? `Sedang Dikerjakan ${done}/${total} soal`
+                            : `Belum Mulai · ${total} soal cerita`}
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      className={isStarted || isDone ? 'btn-primary' : 'btn-soft btn-soft-blue'}
+                      style={{ minHeight: 40, padding: '0 18px', borderRadius: 999 }}
+                      onClick={() => onStartLevel(lvl.id)}
+                    >
+                      {isDone ? 'Mainkan Lagi' : isStarted ? 'Lanjutkan' : 'Mulai'}
+                    </button>
+                  </article>
+                );
+              })}
+            </section>
+          </div>
+        ))}
+
+        {levels.length === 0 && (
+          <div className="card-box" style={{ textAlign: 'center', color: 'var(--text-secondary)' }}>
+            Belum ada paket soal cerita yang tersedia saat ini.
+          </div>
+        )}
+
+        <div className="sec-head">
+          <h2 className="sec-title">Koleksi Lencana</h2>
+          <span className="sec-meta num">
+            {unlockedCount} dari {badges.length} lencana terbuka
+          </span>
         </div>
-      )}
+        <section className="badges-shelf-tray">
+          {badges.map((b) => (
+            <div key={b.id} className={`badge-item ${b.unlocked ? 'unlocked' : 'locked'}`}>
+              <div className="badge-medal">
+                <BadgeMedal type={b.icon} unlocked={b.unlocked} />
+              </div>
+              <span className="badge-name">{b.name}</span>
+            </div>
+          ))}
+        </section>
+      </main>
 
-      {mainLevels.length > 0 && (
-        <>
-          <h3 className="page-section-title">Soal Utama</h3>
-          <div className="level-grid">{mainLevels.map(renderLevelCard)}</div>
-        </>
-      )}
+      <nav className="mobile-bottom-nav" aria-label="Navigasi Bawah">
+        <button type="button" className="mob-nav-item active">
+          {UIIcons.home}
+          <span>Beranda</span>
+        </button>
+        <button type="button" className="mob-nav-item" onClick={() => setTutorialOpen(true)}>
+          {UIIcons.help}
+          <span>Cara Main</span>
+        </button>
+        {isStaff && (
+          <button type="button" className="mob-nav-item" onClick={onOpenStaffPanel}>
+            {UIIcons.monitor}
+            <span>Panel</span>
+          </button>
+        )}
+        <button type="button" className="mob-nav-item" onClick={onLogout}>
+          {UIIcons.logout}
+          <span>Keluar</span>
+        </button>
+      </nav>
 
-      {Object.entries(classGroups).map(([className, groupLevels]) => (
-        <div key={className} style={{ marginTop: mainLevels.length > 0 ? 28 : 0 }}>
-          <h3 className="page-section-title">Soal Kelas — {className}</h3>
-          <div className="level-grid">{groupLevels.map(renderLevelCard)}</div>
-        </div>
-      ))}
-
-      {levels.length === 0 && (
-        <p className="admin-subtitle">Belum ada soal yang tersedia.</p>
-      )}
+      <TutorialModal open={tutorialOpen} onClose={() => setTutorialOpen(false)} />
+      <ToastRegion toasts={toasts} />
     </div>
   );
 }

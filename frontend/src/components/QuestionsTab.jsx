@@ -1,10 +1,74 @@
-import { useState } from 'react';
+import { useState, useMemo } from 'react';
+import { UIIcons, ConfirmDialog, RenameLevelDialog } from './MonsakunAssets';
 
 const createDefaultQuestionCards = () => [
   { sentence_text: '', card_role: 'INITIAL', object_name: '', quantity: '', operation_type: '' },
   { sentence_text: '', card_role: 'CHANGE', object_name: '', quantity: '', operation_type: 'ADD' },
   { sentence_text: '', card_role: 'QUESTION', object_name: '', quantity: '', operation_type: '' },
 ];
+
+// Client-side Triplet validator synced 1:1 with backend evaluateStorySlots
+function validateDraftCombination(equationStr, cards) {
+  const eqMatch = String(equationStr || '').match(/(\d+)\s*([+\-x×*÷/])\s*(\d+)/);
+  const hasEquation = Boolean(eqMatch);
+  const expectedFirst = eqMatch ? Number(eqMatch[1]) : null;
+  const rawSym = eqMatch ? eqMatch[2] : '+';
+  const expectedSecond = eqMatch ? Number(eqMatch[3]) : null;
+  const expectedOp = rawSym === '-' ? 'SUB' : rawSym === '+' ? 'ADD' : null;
+
+  const filled = cards.filter((c) => c.sentence_text.trim() !== '');
+  const hasInitial = filled.some((c) => c.card_role === 'INITIAL');
+  const hasChange = filled.some((c) => c.card_role === 'CHANGE');
+  const hasQuestion = filled.some((c) => c.card_role === 'QUESTION');
+
+  const validTriples = [];
+  const usedIndices = new Set();
+
+  if (hasEquation) {
+    for (let i = 0; i < cards.length; i += 1) {
+      for (let j = 0; j < cards.length; j += 1) {
+        for (let k = 0; k < cards.length; k += 1) {
+          if (i === j || j === k || i === k) continue;
+          const s1 = cards[i];
+          const s2 = cards[j];
+          const s3 = cards[k];
+          if (!s1.sentence_text.trim() || !s2.sentence_text.trim() || !s3.sentence_text.trim()) {
+            continue;
+          }
+          if (
+            s1.card_role !== 'INITIAL' ||
+            s2.card_role !== 'CHANGE' ||
+            s3.card_role !== 'QUESTION'
+          ) {
+            continue;
+          }
+          const o1 = s1.object_name.trim().toLowerCase();
+          const o2 = s2.object_name.trim().toLowerCase();
+          const o3 = s3.object_name.trim().toLowerCase();
+          if (!o1 || o1 !== o2 || o2 !== o3) continue;
+          if (expectedOp && s2.operation_type && s2.operation_type !== expectedOp) continue;
+          if (Number(s1.quantity) !== expectedFirst || Number(s2.quantity) !== expectedSecond) {
+            continue;
+          }
+          validTriples.push([s1, s2, s3]);
+          usedIndices.add(i);
+          usedIndices.add(j);
+          usedIndices.add(k);
+        }
+      }
+    }
+  }
+
+  const distractors = cards.filter((c, idx) => c.sentence_text.trim() && !usedIndices.has(idx));
+  return {
+    hasEquation,
+    hasRoles: hasInitial && hasChange && hasQuestion,
+    validCount: validTriples.length,
+    sampleTriple: validTriples[0] || null,
+    distractors,
+    usedIndices,
+  };
+}
 
 export default function QuestionsTab({
   apiUrl,
@@ -13,9 +77,9 @@ export default function QuestionsTab({
   adminClasses,
   authHeaders,
   onRefresh,
+  pushToast,
 }) {
   const [editingQuestion, setEditingQuestion] = useState(null);
-  const [isQuestionFormOpen, setIsQuestionFormOpen] = useState(true);
   const [collapsedLevelIds, setCollapsedLevelIds] = useState({});
   const [targetLevelId, setTargetLevelId] = useState('NEW');
   const [newLevelClassId, setNewLevelClassId] = useState(() =>
@@ -30,8 +94,16 @@ export default function QuestionsTab({
   const [questionSaving, setQuestionSaving] = useState(false);
   const [questionNotice, setQuestionNotice] = useState(null);
 
+  const [confirmDialog, setConfirmDialog] = useState(null);
+  const [renamingLevel, setRenamingLevel] = useState(null);
+
   const effectiveClassId =
     newLevelClassId || (!isAdmin && adminClasses.length > 0 ? String(adminClasses[0].id) : '');
+
+  const notify = (text, tone = 'success') => {
+    setQuestionNotice({ type: tone === 'coral' ? 'wrong' : 'correct', text });
+    if (pushToast) pushToast(text, tone);
+  };
 
   const handleCardFieldChange = (index, field, value) => {
     setNewCards((prev) =>
@@ -47,11 +119,11 @@ export default function QuestionsTab({
   };
 
   const handleStartEditQuestion = (lvl, q) => {
-    setIsQuestionFormOpen(true);
     setEditingQuestion({
       id: q.id,
       levelNumber: lvl.level_number,
       questionNumber: q.question_number,
+      levelTitle: lvl.title,
     });
     setNewEquation(q.target_equation || '');
     setNewInstruction(q.instruction || '');
@@ -67,7 +139,8 @@ export default function QuestionsTab({
         : createDefaultQuestionCards()
     );
     setQuestionNotice(null);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    const pane = document.querySelector('.admin-main');
+    if (pane) pane.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleCancelEditQuestion = () => {
@@ -116,156 +189,200 @@ export default function QuestionsTab({
       setNewTitle('');
       setNewEquation('');
       setNewCards(createDefaultQuestionCards());
-      setQuestionNotice({
-        type: 'correct',
-        text: isEditing
+      notify(
+        isEditing
           ? `Soal ${data.question_number} (${data.target_equation}) berhasil diperbarui.`
           : isNewLevel
           ? `Level ${data.level_number} (${data.title}) berhasil dibuat dengan Soal 1.`
-          : `Soal ${data.question_number} (${data.target_equation}) berhasil ditambahkan.`,
-      });
+          : `Soal ${data.question_number} (${data.target_equation}) berhasil ditambahkan.`
+      );
       await onRefresh();
     } catch (err) {
-      setQuestionNotice({ type: 'wrong', text: err.message });
+      notify(err.message || 'Gagal menyimpan soal.', 'coral');
     } finally {
       setQuestionSaving(false);
     }
   };
 
-  const handleRenameLevel = async (lvl) => {
-    const nextTitle = window.prompt(`Ubah judul Level ${lvl.level_number}:`, lvl.title);
-    if (!nextTitle || nextTitle.trim() === '' || nextTitle.trim() === lvl.title) return;
+  const submitRenameLevel = async (lvl, nextTitle) => {
+    if (!nextTitle || nextTitle === lvl.title) return;
     try {
       const res = await fetch(`${apiUrl}/admin/levels/${lvl.id}`, {
         method: 'PUT',
         headers: authHeaders({ 'Content-Type': 'application/json' }),
-        body: JSON.stringify({ title: nextTitle.trim() }),
+        body: JSON.stringify({ title: nextTitle }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.message || data.error);
-      setQuestionNotice({ type: 'correct', text: `Judul Level ${lvl.level_number} diperbarui.` });
+      notify(`Judul Level ${lvl.level_number} diperbarui menjadi "${nextTitle}".`);
       await onRefresh();
     } catch (err) {
-      setQuestionNotice({ type: 'wrong', text: err.message });
+      notify(err.message || 'Gagal mengubah judul level.', 'coral');
     }
   };
 
-  const handleDeleteQuestion = async (q) => {
-    if (!window.confirm(`Hapus Soal ${q.question_number} (${q.target_equation})?`)) return;
-    try {
-      const res = await fetch(`${apiUrl}/admin/questions/${q.id}`, {
-        method: 'DELETE',
-        headers: authHeaders(),
-      });
-      if (!res.ok) throw new Error('Gagal menghapus soal.');
-      setQuestionNotice({ type: 'correct', text: `Soal ${q.question_number} dihapus.` });
-      await onRefresh();
-    } catch (err) {
-      setQuestionNotice({ type: 'wrong', text: err.message });
-    }
+  const handleDeleteQuestion = (q) => {
+    setConfirmDialog({
+      title: `Hapus Soal ${q.question_number}?`,
+      message: `Soal dengan target operasi "${q.target_equation}" ini akan dihapus permanen.`,
+      confirmLabel: 'Hapus Soal',
+      onConfirm: async () => {
+        try {
+          const res = await fetch(`${apiUrl}/admin/questions/${q.id}`, {
+            method: 'DELETE',
+            headers: authHeaders(),
+          });
+          if (!res.ok) throw new Error('Gagal menghapus soal.');
+          notify(`Soal ${q.question_number} berhasil dihapus.`);
+          await onRefresh();
+        } catch (err) {
+          notify(err.message || 'Gagal menghapus soal.', 'coral');
+        }
+      },
+    });
   };
 
-  const handleDeleteLevel = async (lvl) => {
-    if (!window.confirm(`Hapus Level ${lvl.level_number}: "${lvl.title}" beserta semua soalnya?`)) {
-      return;
-    }
-    try {
-      const res = await fetch(`${apiUrl}/admin/levels/${lvl.id}`, {
-        method: 'DELETE',
-        headers: authHeaders(),
-      });
-      if (!res.ok) throw new Error('Gagal menghapus level.');
-      setQuestionNotice({ type: 'correct', text: `Level ${lvl.level_number} dihapus.` });
-      await onRefresh();
-    } catch (err) {
-      setQuestionNotice({ type: 'wrong', text: err.message });
-    }
+  const handleDeleteLevel = (lvl) => {
+    setConfirmDialog({
+      title: `Hapus Level ${lvl.level_number}: "${lvl.title}"?`,
+      message: 'Seluruh soal dan kartu kalimat di dalam level ini akan ikut dihapus.',
+      confirmLabel: 'Hapus Level',
+      onConfirm: async () => {
+        try {
+          const res = await fetch(`${apiUrl}/admin/levels/${lvl.id}`, {
+            method: 'DELETE',
+            headers: authHeaders(),
+          });
+          if (!res.ok) throw new Error('Gagal menghapus level.');
+          notify(`Level ${lvl.level_number} berhasil dihapus.`);
+          await onRefresh();
+        } catch (err) {
+          notify(err.message || 'Gagal menghapus level.', 'coral');
+        }
+      },
+    });
   };
+
+  const validation = useMemo(
+    () => validateDraftCombination(newEquation, newCards),
+    [newEquation, newCards]
+  );
+
+  const selectedExistingLevel = adminLevels.find((l) => String(l.id) === String(targetLevelId));
+  const previewHeading = editingQuestion
+    ? `LEVEL ${editingQuestion.levelNumber} · SOAL ${editingQuestion.questionNumber}`
+    : targetLevelId === 'NEW'
+    ? newTitle.trim() || 'LEVEL BARU'
+    : selectedExistingLevel
+    ? `LEVEL ${selectedExistingLevel.level_number} · ${selectedExistingLevel.title}`
+    : 'PRATINJAU SOAL';
+
+  const previewS1 =
+    validation.sampleTriple?.[0]?.sentence_text ||
+    newCards.find((c) => c.card_role === 'INITIAL' && c.sentence_text.trim())?.sentence_text ||
+    'Belum ada kalimat Keadaan Awal';
+  const previewS2 =
+    validation.sampleTriple?.[1]?.sentence_text ||
+    newCards.find((c) => c.card_role === 'CHANGE' && c.sentence_text.trim())?.sentence_text ||
+    'Belum ada kalimat Kejadian / Perubahan';
+  const previewS3 =
+    validation.sampleTriple?.[2]?.sentence_text ||
+    newCards.find((c) => c.card_role === 'QUESTION' && c.sentence_text.trim())?.sentence_text ||
+    'Belum ada kalimat Pertanyaan';
+
+  const roleLabelID = (r) =>
+    r === 'INITIAL' ? 'Keadaan Awal' : r === 'CHANGE' ? 'Kejadian' : 'Pertanyaan';
 
   return (
     <>
-      <div className="card-box">
-        <div className="table-header-row">
-          <h3 className="section-title">
-            {editingQuestion
-              ? `Edit Level ${editingQuestion.levelNumber} — Soal ${editingQuestion.questionNumber}`
-              : 'Tambah Soal Baru (Maks 10 soal per level)'}
-          </h3>
-          <div className="admin-header-actions">
+      <form className="editor-split-grid" onSubmit={handleSaveQuestion}>
+        {/* Left Column: Intuitive Teacher Form */}
+        <div className="card-box" style={{ marginBottom: 0 }}>
+          <div className="table-header-row">
+            <h3 className="section-title">
+              {editingQuestion
+                ? `Edit Level ${editingQuestion.levelNumber} · Soal ${editingQuestion.questionNumber}`
+                : '1. Tujuan Level & Target Hitungan'}
+            </h3>
             {editingQuestion && (
               <button
                 type="button"
-                className="btn-secondary btn-compact"
+                className="btn-soft btn-compact"
                 onClick={handleCancelEditQuestion}
               >
                 Batal Edit
               </button>
             )}
-            <button
-              type="button"
-              className="btn-secondary btn-compact"
-              aria-expanded={isQuestionFormOpen}
-              aria-label={isQuestionFormOpen ? 'Tutup form' : 'Buka form'}
-              onClick={() => setIsQuestionFormOpen((prev) => !prev)}
-            >
-              {isQuestionFormOpen ? '▾' : '▸'}
-            </button>
           </div>
-        </div>
 
-        {isQuestionFormOpen && (
-          <form className="question-form" onSubmit={handleSaveQuestion}>
-            <div className="question-meta-grid">
-              {!editingQuestion && (
-                <div className="form-field">
-                  <label htmlFor="q-target-level">Tujuan level</label>
-                  <select
-                    id="q-target-level"
-                    className="form-select"
-                    value={targetLevelId}
-                    onChange={(e) => setTargetLevelId(e.target.value)}
-                  >
-                    <option value="NEW">+ Buat Level Baru</option>
-                    {adminLevels.map((lvl) => {
-                      const count = lvl.questions?.length ?? 0;
-                      return (
-                        <option key={lvl.id} value={String(lvl.id)} disabled={count >= 10}>
-                          Level {lvl.level_number}: {lvl.title} ({count}/10 soal
-                          {count >= 10 ? ' — Penuh' : ''})
-                        </option>
-                      );
-                    })}
-                  </select>
-                </div>
-              )}
-              <div className="form-field">
-                <label htmlFor="q-equation">Target operasi</label>
-                <input
-                  id="q-equation"
-                  type="text"
-                  placeholder="Contoh: 9 - 4 = 5"
-                  value={newEquation}
-                  onChange={(e) => setNewEquation(e.target.value)}
-                  required
-                />
-              </div>
+          {!editingQuestion && (
+            <div
+              className="seg-tabs"
+              data-idx={targetLevelId === 'NEW' ? '1' : '0'}
+              style={{ maxWidth: 360, marginBottom: 18 }}
+            >
+              <div className="seg-pill" />
+              <button
+                type="button"
+                className={`seg-tab-btn ${targetLevelId !== 'NEW' ? 'active' : ''}`}
+                onClick={() => {
+                  if (adminLevels.length > 0) {
+                    const available =
+                      adminLevels.find((l) => (l.questions?.length ?? 0) < 10) || adminLevels[0];
+                    setTargetLevelId(String(available.id));
+                  }
+                }}
+              >
+                Tambah ke Level Ada
+              </button>
+              <button
+                type="button"
+                className={`seg-tab-btn ${targetLevelId === 'NEW' ? 'active' : ''}`}
+                onClick={() => setTargetLevelId('NEW')}
+              >
+                Buat Level Baru
+              </button>
             </div>
+          )}
+
+          <div className="question-meta-grid">
+            {!editingQuestion && targetLevelId !== 'NEW' && (
+              <div className="form-field">
+                <label htmlFor="q-target-level">PILIH LEVEL (MAKS 10 SOAL)</label>
+                <select
+                  id="q-target-level"
+                  className="form-select"
+                  value={targetLevelId}
+                  onChange={(e) => setTargetLevelId(e.target.value)}
+                >
+                  {adminLevels.map((lvl) => {
+                    const count = lvl.questions?.length ?? 0;
+                    return (
+                      <option key={lvl.id} value={String(lvl.id)} disabled={count >= 10}>
+                        Level {lvl.level_number}: {lvl.title} ({count}/10 soal
+                        {count >= 10 ? ' · Penuh' : ''})
+                      </option>
+                    );
+                  })}
+                </select>
+              </div>
+            )}
 
             {!editingQuestion && targetLevelId === 'NEW' && (
-              <div className="question-meta-grid">
+              <>
                 <div className="form-field">
-                  <label htmlFor="q-title">Judul level baru</label>
+                  <label htmlFor="q-title">JUDUL LEVEL BARU</label>
                   <input
                     id="q-title"
                     type="text"
-                    placeholder="Contoh: Cerita Pengurangan Dasar"
+                    placeholder="Contoh: Cerita Pengurangan Kelas 5"
                     value={newTitle}
                     onChange={(e) => setNewTitle(e.target.value)}
                     required
                   />
                 </div>
                 <div className="form-field">
-                  <label htmlFor="q-class">{isAdmin ? 'Kategori / Kelas' : 'Kelas tujuan'}</label>
+                  <label htmlFor="q-class">{isAdmin ? 'KATEGORI / KELAS' : 'KELAS TUJUAN'}</label>
                   <select
                     id="q-class"
                     className="form-select"
@@ -284,136 +401,270 @@ export default function QuestionsTab({
                     ))}
                   </select>
                 </div>
-              </div>
+              </>
             )}
 
             <div className="form-field">
-              <label htmlFor="q-instruction">Instruksi</label>
+              <label htmlFor="q-equation">TARGET OPERASI HITUNG</label>
               <input
-                id="q-instruction"
+                id="q-equation"
                 type="text"
-                value={newInstruction}
-                onChange={(e) => setNewInstruction(e.target.value)}
+                placeholder="Contoh: 9 - 4 = 5 atau 6 + 4 = 10"
+                value={newEquation}
+                onChange={(e) => setNewEquation(e.target.value)}
                 required
               />
             </div>
+          </div>
 
-            <div className="cards-editor">
-              <div className="cards-editor-header">
-                <span className="cards-editor-title">Kartu kalimat ({newCards.length})</span>
-                <button
-                  type="button"
-                  className="btn-secondary btn-compact"
-                  onClick={() =>
-                    setNewCards((prev) => [
-                      ...prev,
-                      {
-                        sentence_text: '',
-                        card_role: 'INITIAL',
-                        object_name: '',
-                        quantity: '',
-                        operation_type: '',
-                      },
-                    ])
-                  }
+          <div className="form-field" style={{ marginBottom: 20 }}>
+            <label htmlFor="q-instruction">INSTRUKSI SOAL</label>
+            <input
+              id="q-instruction"
+              type="text"
+              value={newInstruction}
+              onChange={(e) => setNewInstruction(e.target.value)}
+              required
+            />
+          </div>
+
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 10,
+            }}
+          >
+            <h3 className="section-title" style={{ marginBottom: 0 }}>
+              2. Daftar Kartu Kalimat ({newCards.length} Kartu)
+            </h3>
+            <button
+              type="button"
+              className="btn-soft btn-soft-blue btn-compact"
+              onClick={() =>
+                setNewCards((prev) => [
+                  ...prev,
+                  {
+                    sentence_text: '',
+                    card_role: 'INITIAL',
+                    object_name: prev[0]?.object_name || '',
+                    quantity: '',
+                    operation_type: '',
+                  },
+                ])
+              }
+            >
+              {UIIcons.plus}
+              <span>Tambah Kartu</span>
+            </button>
+          </div>
+
+          <div className="editor-cards-stack">
+            {newCards.map((card, idx) => {
+              const isDist =
+                validation.validCount > 0 &&
+                card.sentence_text.trim() !== '' &&
+                !validation.usedIndices.has(idx);
+              return (
+                <div
+                  key={idx}
+                  className={`editor-card-item role-${card.card_role} ${
+                    isDist ? 'is-distractor' : ''
+                  }`}
                 >
-                  + Tambah Kartu
-                </button>
-              </div>
+                  <div className="editor-card-meta">
+                    <span>
+                      Kartu {idx + 1}
+                      {isDist ? ' (Pengecoh)' : ''} · Peran: {roleLabelID(card.card_role)}
+                      {card.object_name ? ` · Benda: ${card.object_name}` : ''}
+                      {card.card_role !== 'QUESTION' && card.quantity !== ''
+                        ? ` · Angka: ${card.quantity}`
+                        : ''}
+                    </span>
+                    {newCards.length > 3 && (
+                      <button
+                        type="button"
+                        style={{ color: 'inherit', opacity: 0.85 }}
+                        title="Hapus kartu"
+                        onClick={() =>
+                          setNewCards((prev) =>
+                            prev.length <= 3 ? prev : prev.filter((_, i) => i !== idx)
+                          )
+                        }
+                      >
+                        {UIIcons.trash}
+                      </button>
+                    )}
+                  </div>
 
-              <div className="cards-editor-list">
-                {newCards.map((card, idx) => (
-                  <div key={idx} className="card-editor-row">
-                    <input
-                      type="text"
-                      placeholder="Teks kalimat kartu..."
-                      value={card.sentence_text}
-                      onChange={(e) => handleCardFieldChange(idx, 'sentence_text', e.target.value)}
-                      required
-                    />
+                  <input
+                    className="mini-input"
+                    type="text"
+                    placeholder="Tulis teks kalimat kartu..."
+                    value={card.sentence_text}
+                    onChange={(e) => handleCardFieldChange(idx, 'sentence_text', e.target.value)}
+                    required
+                  />
+
+                  <div className="editor-mini-row">
                     <select
+                      className="mini-select"
                       aria-label="Peran kartu"
                       value={card.card_role}
                       onChange={(e) => handleCardFieldChange(idx, 'card_role', e.target.value)}
                     >
-                      <option value="INITIAL">Keadaan Awal</option>
-                      <option value="CHANGE">Perubahan</option>
-                      <option value="QUESTION">Pertanyaan</option>
+                      <option value="INITIAL">Peran: Keadaan Awal</option>
+                      <option value="CHANGE">Peran: Kejadian / Perubahan</option>
+                      <option value="QUESTION">Peran: Pertanyaan</option>
                     </select>
+
                     <select
+                      className="mini-select"
                       aria-label="Jenis operasi"
                       value={card.card_role === 'CHANGE' ? card.operation_type || 'ADD' : ''}
                       disabled={card.card_role !== 'CHANGE'}
                       onChange={(e) => handleCardFieldChange(idx, 'operation_type', e.target.value)}
                     >
                       {card.card_role !== 'CHANGE' ? (
-                        <option value="">-</option>
+                        <option value="">Operasi: Otomatis (-)</option>
                       ) : (
                         <>
-                          <option value="ADD">Tambah (+)</option>
-                          <option value="SUB">Kurang (-)</option>
+                          <option value="ADD">Operasi: Penjumlahan (+)</option>
+                          <option value="SUB">Operasi: Pengurangan (-)</option>
                         </>
                       )}
                     </select>
+
                     <input
+                      className="mini-input"
                       type="text"
-                      placeholder="Objek (apel)"
+                      placeholder="Nama benda (mis. apel)"
                       value={card.object_name}
                       onChange={(e) => handleCardFieldChange(idx, 'object_name', e.target.value)}
                       required
                     />
+
                     <input
+                      className="mini-input num"
                       type="number"
                       min="0"
-                      placeholder={card.card_role === 'QUESTION' ? '-' : 'Angka'}
+                      placeholder={card.card_role === 'QUESTION' ? 'Tanpa angka' : 'Jumlah / Angka'}
                       value={card.card_role === 'QUESTION' ? '' : card.quantity}
                       disabled={card.card_role === 'QUESTION'}
                       onChange={(e) => handleCardFieldChange(idx, 'quantity', e.target.value)}
                       required={card.card_role !== 'QUESTION'}
                     />
-                    <button
-                      type="button"
-                      className="btn-secondary btn-compact"
-                      disabled={newCards.length <= 3}
-                      onClick={() =>
-                        setNewCards((prev) =>
-                          prev.length <= 3 ? prev : prev.filter((_, i) => i !== idx)
-                        )
-                      }
-                    >
-                      Hapus
-                    </button>
                   </div>
-                ))}
+                </div>
+              );
+            })}
+          </div>
+
+          {questionNotice && (
+            <div className={`feedback-box ${questionNotice.type}`}>{questionNotice.text}</div>
+          )}
+        </div>
+
+        {/* Right Column: Live Student Preview & Automatic Combinatorial Validation */}
+        <div>
+          <div className="card-box">
+            <h3 className="section-title">Pratinjau Tampilan Siswa</h3>
+            <div className="preview-box-surface">
+              <div
+                style={{
+                  fontSize: 11.5,
+                  fontWeight: 800,
+                  color: 'var(--brand-primary)',
+                  textTransform: 'uppercase',
+                  letterSpacing: '0.04em',
+                }}
+              >
+                {previewHeading}
+              </div>
+              <div
+                className="num"
+                style={{
+                  fontFamily: 'var(--font-display)',
+                  fontWeight: 800,
+                  fontSize: 25,
+                  margin: '4px 0 12px',
+                }}
+              >
+                {newEquation.trim() || '3 + 4 = 7'}
+              </div>
+              <div className="preview-slot-pill s1">1. {previewS1}</div>
+              <div className="preview-slot-pill s2">2. {previewS2}</div>
+              <div className="preview-slot-pill s3">3. {previewS3}</div>
+              <div className="preview-slot-pill sd">
+                Kartu pengecoh:{' '}
+                {validation.distractors[0]?.sentence_text ||
+                  'Tambahkan kartu ke-4 dst. sebagai pengecoh'}
+              </div>
+            </div>
+          </div>
+
+          <div className="card-box" style={{ marginBottom: 0 }}>
+            <h3 className="section-title">Validasi Otomatis Sebelum Simpan</h3>
+            <div className={`valid-status-box ${validation.validCount > 0 ? 'ok' : 'warn'}`}>
+              <span style={{ marginTop: 2 }}>
+                {validation.validCount > 0 ? UIIcons.check : UIIcons.bulb}
+              </span>
+              <div>
+                <div
+                  style={{
+                    fontFamily: 'var(--font-display)',
+                    fontWeight: 700,
+                    fontSize: 14.5,
+                  }}
+                >
+                  {validation.validCount > 0 ? 'Siap disimpan' : 'Periksa kelengkapan kartu'}
+                </div>
+                <div style={{ fontSize: 13, fontWeight: 700, marginTop: 2 }}>
+                  {validation.validCount > 0
+                    ? `Ditemukan ${validation.validCount} kombinasi jawaban benar yang valid.`
+                    : 'Pastikan persamaan, nama benda yang sama, dan angka kartu cocok.'}
+                </div>
               </div>
             </div>
 
-            {questionNotice && (
-              <div className={`feedback-box ${questionNotice.type}`}>{questionNotice.text}</div>
-            )}
+            <ul className="check-list-clean">
+              <li style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <span style={{ color: validation.hasEquation ? 'var(--state-success)' : 'var(--text-muted)' }}>
+                  {UIIcons.check}
+                </span>
+                <span>Target hitungan: {newEquation.trim() || 'Belum diisi'}</span>
+              </li>
+              <li style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <span style={{ color: validation.hasRoles ? 'var(--state-success)' : 'var(--text-muted)' }}>
+                  {UIIcons.check}
+                </span>
+                <span>Minimal 1 Keadaan Awal, 1 Kejadian, 1 Pertanyaan</span>
+              </li>
+              <li style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <span style={{ color: validation.distractors.length > 0 ? 'var(--state-success)' : 'var(--text-muted)' }}>
+                  {UIIcons.check}
+                </span>
+                <span>{validation.distractors.length} kartu pengecoh aktif</span>
+              </li>
+            </ul>
 
-            <div className="question-form-actions">
-              {editingQuestion && (
-                <button
-                  type="button"
-                  className="btn-secondary"
-                  onClick={handleCancelEditQuestion}
-                >
-                  Batal
-                </button>
-              )}
-              <button type="submit" className="btn-primary" disabled={questionSaving}>
-                {questionSaving
-                  ? 'Menyimpan...'
-                  : editingQuestion
-                  ? 'Simpan Perubahan'
-                  : 'Simpan Soal'}
-              </button>
-            </div>
-          </form>
-        )}
-      </div>
+            <button
+              type="submit"
+              className="btn-primary btn-full"
+              disabled={questionSaving}
+            >
+              {questionSaving
+                ? 'Menyimpan...'
+                : editingQuestion
+                ? 'Simpan Perubahan Soal'
+                : 'Simpan Soal Cerita'}
+            </button>
+          </div>
+        </div>
+      </form>
 
+      {/* Existing Levels & Questions Accordion */}
       <div className="card-box">
         <h3 className="section-title">
           {isAdmin
@@ -422,7 +673,7 @@ export default function QuestionsTab({
         </h3>
         {adminLevels.length === 0 ? (
           <p className="admin-subtitle">
-            Belum ada soal buatanmu. Tambahkan level &amp; soal baru lewat form di atas.
+            Belum ada soal buatanmu. Tambahkan level &amp; soal baru lewat editor di atas.
           </p>
         ) : (
           <div className="admin-levels-list">
@@ -441,9 +692,6 @@ export default function QuestionsTab({
                       aria-expanded={!isCollapsed}
                       onClick={toggleLevel}
                     >
-                      <span className="collapse-chevron" aria-hidden="true">
-                        {isCollapsed ? '▸' : '▾'}
-                      </span>
                       <span className="badge">Level {lvl.level_number}</span>
                       <span className={lvl.is_main ? 'badge success' : 'badge warning'}>
                         {lvl.is_main ? 'Soal Utama' : `Kelas: ${lvl.class_name || '-'}`}
@@ -454,17 +702,18 @@ export default function QuestionsTab({
                     <div className="admin-header-actions">
                       <button
                         type="button"
-                        className="btn-secondary btn-compact"
-                        onClick={() => handleRenameLevel(lvl)}
+                        className="btn-outline btn-compact"
+                        onClick={() => setRenamingLevel(lvl)}
                       >
-                        Ubah Judul
+                        Ubah Nama Level
                       </button>
                       <button
                         type="button"
-                        className="btn-secondary btn-compact"
+                        className="btn-danger-soft"
                         onClick={() => handleDeleteLevel(lvl)}
                       >
-                        Hapus Level
+                        {UIIcons.trash}
+                        <span>Hapus Level</span>
                       </button>
                     </div>
                   </div>
@@ -473,20 +722,20 @@ export default function QuestionsTab({
                       {questions.map((q) => (
                         <li key={q.id}>
                           <span className="badge muted">Soal {q.question_number}</span>
-                          <span className="admin-card-sentence">
+                          <span>
                             <strong>{q.target_equation}</strong> · {q.cards?.length ?? 0} kartu
                           </span>
                           <div className="admin-header-actions">
                             <button
                               type="button"
-                              className="btn-secondary btn-compact"
+                              className="btn-soft btn-soft-blue btn-compact"
                               onClick={() => handleStartEditQuestion(lvl, q)}
                             >
                               Edit
                             </button>
                             <button
                               type="button"
-                              className="btn-secondary btn-compact"
+                              className="btn-danger-soft"
                               onClick={() => handleDeleteQuestion(q)}
                             >
                               Hapus
@@ -502,6 +751,13 @@ export default function QuestionsTab({
           </div>
         )}
       </div>
+
+      <ConfirmDialog dialog={confirmDialog} onClose={() => setConfirmDialog(null)} />
+      <RenameLevelDialog
+        level={renamingLevel}
+        onClose={() => setRenamingLevel(null)}
+        onSubmit={submitRenameLevel}
+      />
     </>
   );
 }
