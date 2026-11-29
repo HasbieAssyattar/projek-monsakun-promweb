@@ -2,9 +2,11 @@ const mysql = require('mysql2/promise');
 
 const pool = mysql.createPool({
   host: process.env.DB_HOST,
+  port: Number(process.env.DB_PORT) || 3306,
   user: process.env.DB_USER,
   password: process.env.DB_PASSWORD,
   database: process.env.DB_NAME,
+  ...(process.env.DB_SSL === 'true' ? { ssl: { rejectUnauthorized: true } } : {}),
   waitForConnections: true,
   connectionLimit: 10,
 });
@@ -83,26 +85,28 @@ async function ensureSchema(hashPassword) {
       )
     `);
 
-    const [guruRows] = await pool.query("SELECT id FROM users WHERE username = 'guru1'");
-    let guruId;
-    if (guruRows.length === 0) {
-      const [res] = await pool.query(
-        "INSERT INTO users (username, password, role) VALUES ('guru1', ?, 'teacher')",
-        [hashPassword('guru123')]
-      );
-      guruId = res.insertId;
-    } else {
-      guruId = guruRows[0].id;
-    }
+    if (process.env.NODE_ENV !== 'production') {
+      const [guruRows] = await pool.query("SELECT id FROM users WHERE username = 'guru1'");
+      let guruId;
+      if (guruRows.length === 0) {
+        const [res] = await pool.query(
+          "INSERT INTO users (username, password, role) VALUES ('guru1', ?, 'teacher')",
+          [hashPassword('guru123')]
+        );
+        guruId = res.insertId;
+      } else {
+        guruId = guruRows[0].id;
+      }
 
-    const [clsRows] = await pool.query('SELECT id FROM classes WHERE teacher_id = ? LIMIT 1', [
-      guruId,
-    ]);
-    if (clsRows.length === 0) {
-      await pool.query(
-        "INSERT IGNORE INTO classes (teacher_id, name, join_code) VALUES (?, 'Kelas 1A', 'MONSA1')",
-        [guruId]
-      );
+      const [clsRows] = await pool.query('SELECT id FROM classes WHERE teacher_id = ? LIMIT 1', [
+        guruId,
+      ]);
+      if (clsRows.length === 0) {
+        await pool.query(
+          "INSERT IGNORE INTO classes (teacher_id, name, join_code) VALUES (?, 'Kelas 1A', 'MONSA1')",
+          [guruId]
+        );
+      }
     }
 
     const [plainUsers] = await pool.query(

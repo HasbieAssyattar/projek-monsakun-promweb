@@ -1,9 +1,9 @@
 import { useState, useEffect, useRef } from 'react';
 import { SvgArt, MoniMascot, MonsakunLogo, UIIcons, useToasts, ToastRegion } from './MonsakunAssets';
 
-// shortcut: falls back to Cloudflare's official always-pass dev sitekey when VITE_TURNSTILE_SITE_KEY is unset; set real sitekey in .env for production
 const TURNSTILE_SITE_KEY =
-  import.meta.env.VITE_TURNSTILE_SITE_KEY || '1x00000000000000000000AA';
+  import.meta.env.VITE_TURNSTILE_SITE_KEY ||
+  (import.meta.env.DEV ? '1x00000000000000000000AA' : '');
 
 const DEMO_ACCOUNTS = {
   student: { username: 'siswa1', password: '123456', label: 'Siswa (siswa1)' },
@@ -285,7 +285,7 @@ export default function LoginView({ apiUrl, onAuthSuccess, externalError = '' })
             </button>
           </form>
 
-          {!isRegister && (
+          {!isRegister && import.meta.env.DEV && (
             <>
               <div className="demo-divider">Isi Akun Demo</div>
               <div className="demo-btn-grid">

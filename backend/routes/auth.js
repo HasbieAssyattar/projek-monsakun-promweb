@@ -64,7 +64,9 @@ router.post('/login', authRateLimit, async (req, res) => {
   }
 });
 
-// shortcut: falls back to Cloudflare's official always-pass dev secret when TURNSTILE_SECRET_KEY is unset; set real secret in .env before production deploy
+if (process.env.NODE_ENV === 'production' && !process.env.TURNSTILE_SECRET_KEY) {
+  throw new Error('TURNSTILE_SECRET_KEY wajib diset di environment produksi.');
+}
 const TURNSTILE_SECRET =
   process.env.TURNSTILE_SECRET_KEY || '1x0000000000000000000000000000000AA';
 
