@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { SvgArt, UIIcons, TutorialModal } from './MonsakunAssets';
+import { MoniMascot, UIIcons, TutorialModal } from './MonsakunAssets';
 
 const DRAG_THRESHOLD_PX = 6;
 const CLICK_FLIGHT_MS = 260;
@@ -526,19 +526,30 @@ export default function GameWorkspace({
       : -1
     : -1;
 
+  const filledSlotsCount = slots.filter(Boolean).length;
+  const completedCountInLevel = levelQuestions.filter((q) => q.isCompleted).length;
+
   const mascotPose = isCorrect
-    ? 'moni_05_happy'
+    ? completedCountInLevel >= levelQuestions.length || currentQuestionIdx === levelQuestions.length - 1
+      ? 'moni_08_overjoyed'
+      : 'moni_09_proud'
     : isError
-    ? 'moni_04_encouraging'
-    : 'moni_03_thinking';
+    ? badSlotIdx >= 0
+      ? 'moni_13_confused'
+      : 'moni_04_encouraging'
+    : slotsFullPulse
+    ? 'moni_12_surprised'
+    : filledSlotsCount === 3
+    ? 'moni_07_cheerful'
+    : filledSlotsCount > 0
+    ? 'moni_11_chin_think'
+    : 'moni_10_curious';
 
   const slotConfigs = [
     { label: 'Keadaan Awal', placeholder: 'Geser atau klik kartu keadaan awal ke sini' },
     { label: 'Kejadian / Perubahan', placeholder: 'Geser atau klik kartu kejadian ke sini' },
     { label: 'Pertanyaan', placeholder: 'Geser atau klik kartu pertanyaan ke sini' },
   ];
-
-  const completedCountInLevel = levelQuestions.filter((q) => q.isCompleted).length;
 
   return (
     <div
@@ -643,7 +654,7 @@ export default function GameWorkspace({
               </div>
             </div>
           </div>
-          <SvgArt name={mascotPose} className="target-mascot" />
+          <MoniMascot name={mascotPose} className="target-mascot" />
         </section>
 
         <section aria-label="Tiga slot cerita matematika">
@@ -738,8 +749,8 @@ export default function GameWorkspace({
 
         {feedback && (
           <section className={`mk-feedback-banner ${feedback.isCorrect ? 'success' : 'error'}`}>
-            <SvgArt
-              name={feedback.isCorrect ? 'moni_05_happy' : 'moni_04_encouraging'}
+            <MoniMascot
+              name={feedback.isCorrect ? 'moni_09_proud' : 'moni_04_encouraging'}
               className="mk-feedback-mascot"
             />
             <div style={{ flex: 1 }}>
@@ -964,7 +975,7 @@ export default function GameWorkspace({
         >
           <div className="mk-modal-card" role="dialog" aria-modal="true">
             <div className="celebration-cap">
-              <SvgArt name="moni_06_champion" style={{ width: 192, height: 192 }} />
+              <MoniMascot name="moni_06_champion" style={{ width: 192, height: 192 }} />
             </div>
             <div className="celebration-body">
               <h2

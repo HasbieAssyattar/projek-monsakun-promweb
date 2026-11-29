@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { SvgArt, UIIcons, useToasts, ToastRegion } from './MonsakunAssets';
+import { SvgArt, MoniMascot, UIIcons, useToasts, ToastRegion } from './MonsakunAssets';
 
 const DEMO_ACCOUNTS = {
   student: { username: 'siswa1', password: '123456', label: 'Siswa (siswa1)' },
@@ -13,6 +13,7 @@ export default function LoginView({ apiUrl, onAuthSuccess, externalError = '' })
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [passwordFocused, setPasswordFocused] = useState(false);
   const [selectedDemo, setSelectedDemo] = useState('');
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -70,6 +71,13 @@ export default function LoginView({ apiUrl, onAuthSuccess, externalError = '' })
 
   const displayError = error || externalError;
   const isRegister = mode === 'register';
+  const loginMascotPose = displayError
+    ? 'moni_13_confused'
+    : passwordFocused
+    ? 'moni_14_peek_password'
+    : isRegister
+    ? 'moni_07_cheerful'
+    : 'moni_01_welcome';
 
   return (
     <div className="auth-layout">
@@ -86,7 +94,7 @@ export default function LoginView({ apiUrl, onAuthSuccess, externalError = '' })
 
         <div className="auth-hero-center">
           <div className="auth-mascot-stage">
-            <SvgArt name="moni_01_welcome" className="moni-float" />
+            <MoniMascot name={loginMascotPose} className="moni-float" />
           </div>
           <h1 className="auth-hero-title">Susun Cerita, Kuasai Matematika</h1>
           <p className="auth-hero-desc">
@@ -105,7 +113,7 @@ export default function LoginView({ apiUrl, onAuthSuccess, externalError = '' })
               <div className="mk-brand-icon">{UIIcons.foxMark}</div>
               <span className="mk-brand-title">MONSAKUN</span>
             </div>
-            <SvgArt name="moni_01_welcome" style={{ width: 112, height: 112 }} />
+            <MoniMascot name={loginMascotPose} style={{ width: 112, height: 112 }} />
           </div>
 
           <div className="seg-tabs" data-idx={isRegister ? '1' : '0'} role="tablist" aria-label="Mode autentikasi">
@@ -171,6 +179,8 @@ export default function LoginView({ apiUrl, onAuthSuccess, externalError = '' })
                   placeholder={isRegister ? 'Minimal 4 karakter' : 'Masukkan password'}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
+                  onFocus={() => setPasswordFocused(true)}
+                  onBlur={() => setPasswordFocused(false)}
                   autoComplete={isRegister ? 'new-password' : 'current-password'}
                   required
                 />
@@ -198,6 +208,8 @@ export default function LoginView({ apiUrl, onAuthSuccess, externalError = '' })
                     placeholder="Ketik ulang password"
                     value={confirmPassword}
                     onChange={(e) => setConfirmPassword(e.target.value)}
+                    onFocus={() => setPasswordFocused(true)}
+                    onBlur={() => setPasswordFocused(false)}
                     autoComplete="new-password"
                     required
                   />

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import {
   SvgArt,
+  MoniMascot,
   UIIcons,
   BadgeMedal,
   TutorialModal,
@@ -117,7 +118,7 @@ export default function StudentLevelsView({
         </div>
         <div className="student-profile-block">
           <div className="student-avatar-ring">
-            <SvgArt name="moni_01_welcome" />
+            <MoniMascot name="moni_07_cheerful" />
           </div>
           <div className="student-user-name">{user?.username}</div>
           <div className="student-user-meta">
@@ -189,7 +190,10 @@ export default function StudentLevelsView({
                   : `Mulai Level ${bannerLevel.level_number}`}
               </button>
             </div>
-            <SvgArt name="moni_01_welcome" className="quest-banner-mascot" />
+            <MoniMascot
+              name={bannerRemain === 0 ? 'moni_08_overjoyed' : 'moni_01_welcome'}
+              className="quest-banner-mascot"
+            />
           </section>
         )}
 
