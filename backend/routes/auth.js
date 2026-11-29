@@ -64,6 +64,33 @@ router.post('/login', authRateLimit, async (req, res) => {
   }
 });
 
+// shortcut: falls back to Cloudflare's official always-pass dev secret when TURNSTILE_SECRET_KEY is unset; set real secret in .env before production deploy
+const TURNSTILE_SECRET =
+  process.env.TURNSTILE_SECRET_KEY || '1x0000000000000000000000000000000AA';
+
+async function verifyTurnstileToken(token, remoteIp) {
+  const cleanToken = String(token || '').trim();
+  if (!cleanToken) return { ok: false, message: 'Verifikasi "Saya bukan robot" wajib diselesaikan.' };
+  try {
+    const body = new URLSearchParams({
+      secret: TURNSTILE_SECRET,
+      response: cleanToken,
+      ...(remoteIp ? { remoteip: remoteIp } : {}),
+    });
+    const res = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
+      method: 'POST',
+      body,
+    });
+    const data = await res.json();
+    if (!data.success) {
+      return { ok: false, message: 'Verifikasi keamanan gagal atau kedaluwarsa. Coba centang ulang.' };
+    }
+    return { ok: true };
+  } catch {
+    return { ok: false, message: 'Gagal memverifikasi Cloudflare Turnstile. Coba lagi.' };
+  }
+}
+
 router.post('/register', authRateLimit, async (req, res) => {
   const cleanUsername = String(req.body.username || '').trim();
   const cleanPassword = String(req.body.password || '').trim();
@@ -78,6 +105,14 @@ router.post('/register', authRateLimit, async (req, res) => {
   }
   if (cleanPassword.length < 4) {
     return res.status(400).json({ message: 'Password minimal 4 karakter.' });
+  }
+
+  const captcha = await verifyTurnstileToken(
+    req.body.turnstileToken,
+    req.ip || req.socket?.remoteAddress
+  );
+  if (!captcha.ok) {
+    return res.status(400).json({ message: captcha.message });
   }
 
   try {
@@ -97,5 +132,7 @@ router.post('/register', authRateLimit, async (req, res) => {
     res.status(500).json({ error: err.message });
   }
 });
+
+router.verifyTurnstileToken = verifyTurnstileToken;
 
 module.exports = router;

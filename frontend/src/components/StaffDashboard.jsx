@@ -1,7 +1,30 @@
 import { useState, useEffect, useCallback } from 'react';
 import ClassesTab from './ClassesTab';
 import QuestionsTab from './QuestionsTab';
-import { MonsakunLogo, UIIcons, ConfirmDialog, useToasts, ToastRegion } from './MonsakunAssets';
+import LeaderboardView from './LeaderboardView';
+import {
+  MonsakunLogo,
+  UIIcons,
+  ConfirmDialog,
+  ClassSelect,
+  useToasts,
+  ToastRegion,
+} from './MonsakunAssets';
+
+const ERROR_BAR_TONES = {
+  OPERATION: 'danger',
+  SYNTAX: 'warning',
+  OBJECT: 'violet',
+  NUMBER_ORDER: 'primary',
+  NUMBER_VALUE: 'sky',
+};
+
+const formatDateID = (iso) => {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '—';
+  return d.toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' });
+};
 
 export default function StaffDashboard({
   apiUrl,
@@ -257,6 +280,13 @@ export default function StaffDashboard({
           >
             <span>Analitik &amp; Nilai</span>
           </button>
+          <button
+            type="button"
+            className={`sidebar-nav-item ${tab === 'leaderboard' ? 'active' : ''}`}
+            onClick={() => setTab('leaderboard')}
+          >
+            <span>Peringkat</span>
+          </button>
           {isAdmin && (
             <button
               type="button"
@@ -298,8 +328,10 @@ export default function StaffDashboard({
                 ? 'Manajemen Kelas'
                 : tab === 'questions'
                 ? 'Buat & Kelola Soal Cerita'
+                : tab === 'leaderboard'
+                ? 'Papan Peringkat Siswa'
                 : tab === 'users'
-                ? 'Kelola User'
+                ? 'Kelola Pengguna'
                 : 'Analitik & Rekap Nilai'}
             </h2>
             <p className="admin-subtitle">
@@ -309,6 +341,8 @@ export default function StaffDashboard({
                 ? 'Buat kelas dengan kode gabung otomatis dan kelola anggota siswa.'
                 : tab === 'questions'
                 ? 'Susun target operasi dan kartu kalimat dengan pratinjau langsung tampilan siswa.'
+                : tab === 'leaderboard'
+                ? 'Peringkat siswa berdasarkan total poin ketuntasan (60–100 poin/soal) dan efisiensi percobaan.'
                 : tab === 'users'
                 ? 'Tambahkan atau hapus akun siswa, guru, dan admin pada sistem.'
                 : 'Pola kesalahan 5 tipe diagnostik, distribusi status, dan ekspor CSV lengkap.'}
@@ -316,19 +350,19 @@ export default function StaffDashboard({
           </div>
           <div className="admin-header-actions">
             {(tab === 'overview' || tab === 'analytics') && adminClasses.length > 0 && (
-              <select
-                aria-label="Filter kelas"
-                className="class-filter-select"
+              <ClassSelect
+                ariaLabel="Filter kelas"
                 value={selectedClassId}
-                onChange={(e) => setSelectedClassId(e.target.value)}
-              >
-                <option value="">{isAdmin ? 'Semua Siswa' : 'Semua Kelas Saya'}</option>
-                {adminClasses.map((cls) => (
-                  <option key={cls.id} value={String(cls.id)}>
-                    {cls.name} ({cls.join_code})
-                  </option>
-                ))}
-              </select>
+                onChange={(val) => setSelectedClassId(val)}
+                options={[
+                  { value: '', label: isAdmin ? 'Semua Siswa' : 'Semua Kelas Saya' },
+                  ...adminClasses.map((cls) => ({
+                    value: String(cls.id),
+                    label: cls.name,
+                    meta: cls.join_code,
+                  })),
+                ]}
+              />
             )}
             {tab === 'analytics' && (
               <button type="button" onClick={handleDownloadCsv} className="btn-emerald">
@@ -388,26 +422,30 @@ export default function StaffDashboard({
             <div className="card-box">
               <h3 className="section-title">Progres Ketuntasan per Level</h3>
               <div className="level-stats-list">
-                {levelStats.map((lvl, idx) => (
-                  <div key={lvl.id} className="level-stat-row">
-                    <div className="level-stat-info">
-                      <strong>
-                        Level {lvl.levelNumber} · {lvl.title}
-                      </strong>
-                      <span className="level-stat-meta">
-                        {lvl.totalQuestions} soal · {lvl.completedCount}/{lvl.totalStudents} siswa
-                        tuntas · rata-rata {lvl.avgAttempts}x coba
-                      </span>
+                {levelStats.map((lvl, idx) => {
+                  const barTone =
+                    idx % 3 === 0 ? 'tone-success' : idx % 3 === 1 ? 'tone-primary' : 'tone-violet';
+                  return (
+                    <div key={lvl.id} className="level-stat-row">
+                      <div className="level-stat-info">
+                        <strong>
+                          Level {lvl.levelNumber} · {lvl.title}
+                        </strong>
+                        <span className="level-stat-meta">
+                          {lvl.totalQuestions} soal · {lvl.completedCount}/{lvl.totalStudents} siswa
+                          tuntas · rata-rata {lvl.avgAttempts}x coba
+                        </span>
+                      </div>
+                      <div className="progress-track">
+                        <div
+                          className={`progress-fill ${barTone}`}
+                          style={{ width: `${lvl.completionRate}%` }}
+                        />
+                      </div>
+                      <span className="level-stat-pct">{lvl.completionRate}%</span>
                     </div>
-                    <div className="progress-track">
-                      <div
-                        className={`progress-fill ${idx % 2 === 0 ? 'tone-success' : ''}`}
-                        style={{ width: `${lvl.completionRate}%` }}
-                      />
-                    </div>
-                    <span className="level-stat-pct">{lvl.completionRate}%</span>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
 
@@ -415,14 +453,22 @@ export default function StaffDashboard({
               <div className="table-header-row">
                 <h3 className="section-title">Daftar Progres Siswa</h3>
                 <div className="filter-pills" role="group" aria-label="Filter status siswa">
-                  {['ALL', 'Perlu Pendampingan', 'Tuntas', 'Belum Mulai'].map((key) => (
+                  {[
+                    { key: 'ALL', label: `Semua (${allStudents.length})` },
+                    {
+                      key: 'Perlu Pendampingan',
+                      label: `Perlu Pendampingan (${summary.needsGuidanceCount})`,
+                    },
+                    { key: 'Tuntas', label: `Tuntas (${summary.completedAllCount})` },
+                    { key: 'Belum Mulai', label: `Belum Mulai (${summary.notStartedCount})` },
+                  ].map((item) => (
                     <button
-                      key={key}
+                      key={item.key}
                       type="button"
-                      className={`filter-pill ${studentFilter === key ? 'active' : ''}`}
-                      onClick={() => setStudentFilter(key)}
+                      className={`filter-pill ${studentFilter === item.key ? 'active' : ''}`}
+                      onClick={() => setStudentFilter(item.key)}
                     >
-                      {key === 'ALL' ? `Semua (${allStudents.length})` : key}
+                      {item.label}
                     </button>
                   ))}
                 </div>
@@ -432,18 +478,17 @@ export default function StaffDashboard({
                 <table className="admin-table">
                   <thead>
                     <tr>
-                      <th>Siswa</th>
-                      <th className="num-col">Soal selesai</th>
-                      <th className="num-col">Ketuntasan</th>
+                      <th>Nama Siswa</th>
+                      <th className="num-col">Soal Selesai</th>
                       <th className="num-col">Percobaan</th>
+                      <th>Kesalahan Terbanyak</th>
                       <th>Status</th>
-                      <th>Catatan</th>
                     </tr>
                   </thead>
                   <tbody>
                     {filteredStudents.length === 0 ? (
                       <tr>
-                        <td colSpan={6} className="empty-table-cell">
+                        <td colSpan={5} className="empty-table-cell">
                           Tidak ada siswa pada filter ini
                         </td>
                       </tr>
@@ -456,12 +501,21 @@ export default function StaffDashboard({
                           <td className="num-col">
                             {s.completedQuestions ?? 0}/{s.totalQuestions ?? 0}
                           </td>
-                          <td className="num-col">{s.completionRate}%</td>
                           <td className="num-col">{s.totalAttempts}x</td>
+                          <td>
+                            {s.topError ? (
+                              <span
+                                className={`badge tone-${ERROR_BAR_TONES[s.topError.type] || 'danger'}`}
+                              >
+                                {s.topError.label} ({s.topError.count}x)
+                              </span>
+                            ) : (
+                              <span className="note-cell">—</span>
+                            )}
+                          </td>
                           <td>
                             <span className={statusBadgeClass(s.status)}>{s.status}</span>
                           </td>
-                          <td className="note-cell">{s.note}</td>
                         </tr>
                       ))
                     )}
@@ -497,34 +551,47 @@ export default function StaffDashboard({
           />
         )}
 
+        {tab === 'leaderboard' && (
+          <LeaderboardView
+            apiUrl={apiUrl}
+            authHeaders={authHeaders}
+            onUnauthorized={onUnauthorized}
+            embedded
+            initialClassId={selectedClassId}
+          />
+        )}
+
         {tab === 'analytics' && (
           <>
-            <div className="kpi-grid">
+            <div className="kpi-grid kpi-grid-3">
               <div className="card-box kpi-card">
                 <span className="kpi-label">Rata-rata Skor Kelas</span>
                 <strong className="kpi-value" style={{ color: 'var(--brand-primary)' }}>
                   {summary.avgScore}
                 </strong>
-                <span className="kpi-meta">Skala 0 hingga 100</span>
+                <span className="kpi-meta">
+                  Dari {summary.totalStudents} siswa · Ketuntasan {summary.avgCompletionRate}%
+                </span>
               </div>
               <div className="card-box kpi-card">
                 <span className="kpi-label">Skor Tertinggi</span>
                 <strong className="kpi-value" style={{ color: 'var(--state-success)' }}>
                   {summary.highestScore}
                 </strong>
-                <span className="kpi-meta">Dari {summary.totalStudents} siswa</span>
+                <span className="kpi-meta">
+                  {summary.highestScorerName
+                    ? `Diraih oleh ${summary.highestScorerName}`
+                    : `Dari ${summary.totalStudents} siswa`}
+                </span>
               </div>
               <div className="card-box kpi-card">
                 <span className="kpi-label">Skor Terendah</span>
                 <strong className="kpi-value" style={{ color: 'var(--state-coral)' }}>
                   {summary.lowestScore}
                 </strong>
-                <span className="kpi-meta">{summary.notStartedCount} belum mulai</span>
-              </div>
-              <div className="card-box kpi-card">
-                <span className="kpi-label">Rata-rata Ketuntasan</span>
-                <strong className="kpi-value">{summary.avgCompletionRate}%</strong>
-                <span className="kpi-meta">Rata-rata {summary.avgAttempts}x percobaan</span>
+                <span className="kpi-meta">
+                  {summary.needsGuidanceCount} perlu pendampingan · {summary.notStartedCount} belum mulai
+                </span>
               </div>
             </div>
 
@@ -553,7 +620,7 @@ export default function StaffDashboard({
 
               <div className="card-box analytics-card">
                 <h3 className="section-title">
-                  5 Pola Kesalahan Siswa ({summary.totalErrorsLogged} tercatat)
+                  5 Pola Kesalahan Siswa (Diagnostik Triplet · {summary.totalErrorsLogged}x)
                 </h3>
                 {summary.totalErrorsLogged === 0 ? (
                   <p className="admin-subtitle">
@@ -571,7 +638,7 @@ export default function StaffDashboard({
                         </div>
                         <div className="progress-track">
                           <div
-                            className="progress-fill tone-danger"
+                            className={`progress-fill tone-${ERROR_BAR_TONES[item.type] || 'danger'}`}
                             style={{ width: `${item.percent}%` }}
                           />
                         </div>
@@ -585,7 +652,7 @@ export default function StaffDashboard({
             <div className="card-box">
               <div className="table-header-row">
                 <div>
-                  <h3 className="section-title">Rekap Nilai Siswa</h3>
+                  <h3 className="section-title">Rekap Nilai Siswa (Urut Skor Tertinggi)</h3>
                   <p className="admin-subtitle" style={{ fontSize: 12.5 }}>
                     Aturan nilai: 100 poin percobaan pertama, dikurangi 10 per percobaan ulang
                     (minimal 60 jika tuntas).
@@ -601,40 +668,62 @@ export default function StaffDashboard({
                 <table className="admin-table">
                   <thead>
                     <tr>
+                      <th className="num-col" style={{ width: 72 }}>
+                        Rank
+                      </th>
                       <th>Siswa</th>
-                      <th className="num-col">Soal selesai</th>
-                      <th className="num-col">Ketuntasan</th>
-                      <th className="num-col">Percobaan</th>
-                      <th className="num-col">Nilai</th>
-                      <th>Status</th>
+                      {levelStats.slice(0, 4).map((lvl) => (
+                        <th key={lvl.id} className="num-col">
+                          Level {lvl.levelNumber}
+                        </th>
+                      ))}
+                      <th className="num-col">Tuntas</th>
+                      <th className="num-col">Skor Rata-rata</th>
                     </tr>
                   </thead>
                   <tbody>
                     {allStudents.length === 0 ? (
                       <tr>
-                        <td colSpan={6} className="empty-table-cell">
+                        <td colSpan={4 + Math.min(4, levelStats.length)} className="empty-table-cell">
                           Belum ada data siswa
                         </td>
                       </tr>
                     ) : (
-                      allStudents.map((s) => (
-                        <tr key={s.id}>
-                          <td>
-                            <strong>{s.username}</strong>
-                          </td>
-                          <td className="num-col">
-                            {s.completedQuestions ?? 0}/{s.totalQuestions ?? 0}
-                          </td>
-                          <td className="num-col">{s.completionRate}%</td>
-                          <td className="num-col">{s.totalAttempts}x</td>
-                          <td className="num-col">
-                            <strong>{s.score}</strong>
-                          </td>
-                          <td>
-                            <span className={statusBadgeClass(s.status)}>{s.status}</span>
-                          </td>
-                        </tr>
-                      ))
+                      [...allStudents]
+                        .sort((a, b) => (a.rank || 999) - (b.rank || 999))
+                        .map((s) => (
+                          <tr key={s.id}>
+                            <td className="num-col">
+                              <span
+                                className={`lb-rank-pill rank-${
+                                  (s.rank || 99) <= 3 ? s.rank : 'other'
+                                }`}
+                              >
+                                #{s.rank}
+                              </span>
+                            </td>
+                            <td>
+                              <strong>{s.username}</strong>
+                            </td>
+                            {levelStats.slice(0, 4).map((lvl) => {
+                              const brk = s.levelBreakdown?.[lvl.id] || {
+                                done: 0,
+                                total: lvl.totalQuestions,
+                              };
+                              return (
+                                <td key={lvl.id} className="num-col">
+                                  {brk.done}/{brk.total}
+                                </td>
+                              );
+                            })}
+                            <td className="num-col">
+                              {s.completedQuestions ?? 0}/{s.totalQuestions ?? 0}
+                            </td>
+                            <td className="num-col">
+                              <strong>{s.score}</strong>
+                            </td>
+                          </tr>
+                        ))
                     )}
                   </tbody>
                 </table>
@@ -699,16 +788,15 @@ export default function StaffDashboard({
                 <table className="admin-table">
                   <thead>
                     <tr>
-                      <th>ID</th>
                       <th>Username</th>
                       <th>Role</th>
+                      <th>Terdaftar</th>
                       <th className="num-col">Aksi</th>
                     </tr>
                   </thead>
                   <tbody>
                     {adminUsers.map((u) => (
                       <tr key={u.id}>
-                        <td>{u.id}</td>
                         <td>
                           <strong>{u.username}</strong>
                         </td>
@@ -716,25 +804,31 @@ export default function StaffDashboard({
                           <span
                             className={
                               u.role === 'admin'
-                                ? 'badge'
+                                ? 'badge tone-violet'
                                 : u.role === 'teacher'
                                 ? 'badge warning'
-                                : 'badge muted'
+                                : 'badge tone-primary'
                             }
                           >
                             {u.role}
                           </span>
                         </td>
+                        <td className="note-cell">{formatDateID(u.created_at)}</td>
                         <td className="num-col">
-                          <button
-                            type="button"
-                            className="btn-danger-soft"
-                            disabled={u.id === user?.id}
-                            onClick={() => handleDeleteUser(u)}
-                          >
-                            {UIIcons.trash}
-                            <span>Hapus</span>
-                          </button>
+                          {u.id === user?.id ? (
+                            <span className="note-cell" style={{ fontWeight: 700 }}>
+                              Akun Aktif
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              className="btn-danger-soft"
+                              onClick={() => handleDeleteUser(u)}
+                            >
+                              {UIIcons.trash}
+                              <span>Hapus</span>
+                            </button>
+                          )}
                         </td>
                       </tr>
                     ))}

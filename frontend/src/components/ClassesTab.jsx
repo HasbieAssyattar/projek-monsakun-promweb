@@ -183,14 +183,23 @@ export default function ClassesTab({
               return (
                 <div key={cls.id} className="class-card">
                   <div className="class-card-top">
-                    <div>
+                    <div className="class-card-heading">
                       <strong className="class-card-title">{cls.name}</strong>
+                      <span className="class-code-pill num">{cls.join_code}</span>
                       <span className="level-stat-meta">
                         {cls.student_count} siswa
                         {isAdmin ? ` · Guru: ${cls.teacher_name}` : ''}
                       </span>
                     </div>
                     <div className="admin-header-actions">
+                      <button
+                        type="button"
+                        className="btn-soft btn-soft-blue btn-compact"
+                        onClick={() => handleCopyCode(cls.join_code)}
+                      >
+                        {UIIcons.copy}
+                        <span>{copiedCode === cls.join_code ? 'Tersalin' : 'Salin Kode'}</span>
+                      </button>
                       <button
                         type="button"
                         className="btn-soft btn-compact"
@@ -204,21 +213,9 @@ export default function ClassesTab({
                         onClick={() => handleDeleteClass(cls)}
                       >
                         {UIIcons.trash}
-                        <span>Hapus</span>
+                        <span>Hapus Kelas</span>
                       </button>
                     </div>
-                  </div>
-
-                  <div className="class-code-box">
-                    <span className="class-code-value">{cls.join_code}</span>
-                    <button
-                      type="button"
-                      className="btn-soft btn-soft-blue btn-compact"
-                      onClick={() => handleCopyCode(cls.join_code)}
-                    >
-                      {UIIcons.copy}
-                      <span>{copiedCode === cls.join_code ? 'Tersalin' : 'Salin Kode'}</span>
-                    </button>
                   </div>
 
                   {isExpanded && (
@@ -226,34 +223,47 @@ export default function ClassesTab({
                       {members.length === 0 ? (
                         <p className="admin-subtitle">Belum ada siswa di kelas ini.</p>
                       ) : (
-                        <ul className="class-members-list">
-                          {members.map((m) => (
-                            <li key={m.id}>
-                              <div>
-                                <strong>{m.username}</strong>
-                                <span className="level-stat-meta">
-                                  {m.completed_questions} soal selesai · {m.total_attempts}x coba
-                                </span>
-                              </div>
-                              <div className="admin-header-actions">
-                                <button
-                                  type="button"
-                                  className="btn-outline btn-compact"
-                                  onClick={() => handleResetMemberProgress(cls.id, m)}
-                                >
-                                  Reset
-                                </button>
-                                <button
-                                  type="button"
-                                  className="btn-danger-soft"
-                                  onClick={() => handleRemoveMember(cls.id, m)}
-                                >
-                                  Keluarkan
-                                </button>
-                              </div>
-                            </li>
-                          ))}
-                        </ul>
+                        <div className="table-wrap">
+                          <table className="admin-table">
+                            <thead>
+                              <tr>
+                                <th>Username Siswa</th>
+                                <th className="num-col">Soal Selesai</th>
+                                <th className="num-col">Total Percobaan</th>
+                                <th className="num-col">Aksi</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {members.map((m) => (
+                                <tr key={m.id}>
+                                  <td>
+                                    <strong>{m.username}</strong>
+                                  </td>
+                                  <td className="num-col">{m.completed_questions} soal</td>
+                                  <td className="num-col">{m.total_attempts}x</td>
+                                  <td className="num-col">
+                                    <div className="admin-header-actions" style={{ justifyContent: 'flex-end' }}>
+                                      <button
+                                        type="button"
+                                        className="btn-outline btn-compact"
+                                        onClick={() => handleResetMemberProgress(cls.id, m)}
+                                      >
+                                        Reset Progres
+                                      </button>
+                                      <button
+                                        type="button"
+                                        className="btn-danger-soft"
+                                        onClick={() => handleRemoveMember(cls.id, m)}
+                                      >
+                                        Keluarkan
+                                      </button>
+                                    </div>
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
                       )}
                     </div>
                   )}

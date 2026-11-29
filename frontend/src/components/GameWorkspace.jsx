@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { MoniMascot, UIIcons, TutorialModal } from './MonsakunAssets';
+import { MoniMascot, UIIcons, TutorialModal, AudioControls } from './MonsakunAssets';
+import { playSfx } from '../utils/audio';
 
 const DRAG_THRESHOLD_PX = 6;
 const CLICK_FLIGHT_MS = 260;
@@ -314,6 +315,7 @@ export default function GameWorkspace({
         setSlots(updatedSlots);
         setFeedback(null);
         setDragVisual(null);
+        playSfx('card_drop');
         if (displacedCard && displacedCard.id !== session.card.id) {
           markDeckReturnAnimation(displacedCard.id);
         }
@@ -342,6 +344,7 @@ export default function GameWorkspace({
         setSlots(updatedSlots);
         setFeedback(null);
         setDragVisual(null);
+        playSfx('card_drop');
 
         const targetRect = slotRefs.current[targetIndex]?.getBoundingClientRect();
         const sourceRect = slotRefs.current[sourceIdx]?.getBoundingClientRect();
@@ -445,6 +448,7 @@ export default function GameWorkspace({
     updatedSlots[emptyIndex] = card;
     setSlots(updatedSlots);
     setFeedback(null);
+    playSfx('card_drop');
     launchFlight({
       card,
       fromRect,
@@ -498,8 +502,13 @@ export default function GameWorkspace({
         );
         onQuestionCompleted();
         if (data.levelCompleted) {
+          playSfx('level_complete');
           scheduleTimer(() => setCelebrationOpen(true), 320);
+        } else {
+          playSfx('correct');
         }
+      } else {
+        playSfx('wrong');
       }
     } catch {
       setFeedback({
@@ -597,10 +606,14 @@ export default function GameWorkspace({
         )}
 
         <div className="game-topbar-right">
+          <AudioControls variant="topbar" />
           <button
             type="button"
             className="top-pill-btn"
-            onClick={() => setTutorialOpen(true)}
+            onClick={() => {
+              playSfx('click');
+              setTutorialOpen(true);
+            }}
           >
             {UIIcons.help}
             <span>Cara Main</span>

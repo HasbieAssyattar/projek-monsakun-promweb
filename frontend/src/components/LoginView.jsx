@@ -1,5 +1,9 @@
-import { useState } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { SvgArt, MoniMascot, MonsakunLogo, UIIcons, useToasts, ToastRegion } from './MonsakunAssets';
+
+// shortcut: falls back to Cloudflare's official always-pass dev sitekey when VITE_TURNSTILE_SITE_KEY is unset; set real sitekey in .env for production
+const TURNSTILE_SITE_KEY =
+  import.meta.env.VITE_TURNSTILE_SITE_KEY || '1x00000000000000000000AA';
 
 const DEMO_ACCOUNTS = {
   student: { username: 'siswa1', password: '123456', label: 'Siswa (siswa1)' },
@@ -17,7 +21,45 @@ export default function LoginView({ apiUrl, onAuthSuccess, externalError = '' })
   const [selectedDemo, setSelectedDemo] = useState('');
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [turnstileToken, setTurnstileToken] = useState('');
+  const turnstileRef = useRef(null);
+  const turnstileWidgetIdRef = useRef(null);
   const { toasts, pushToast } = useToasts();
+
+  useEffect(() => {
+    if (mode !== 'register') return undefined;
+    let cancelled = false;
+    let pollId = null;
+
+    const mountWidget = () => {
+      if (cancelled || !turnstileRef.current || !window.turnstile) return false;
+      turnstileWidgetIdRef.current = window.turnstile.render(turnstileRef.current, {
+        sitekey: TURNSTILE_SITE_KEY,
+        theme: 'light',
+        language: 'id',
+        callback: (token) => setTurnstileToken(token),
+        'expired-callback': () => setTurnstileToken(''),
+        'error-callback': () => setTurnstileToken(''),
+      });
+      return true;
+    };
+
+    if (!mountWidget()) {
+      pollId = setInterval(() => {
+        if (mountWidget()) clearInterval(pollId);
+      }, 200);
+    }
+
+    return () => {
+      cancelled = true;
+      if (pollId) clearInterval(pollId);
+      if (turnstileWidgetIdRef.current !== null && window.turnstile) {
+        window.turnstile.remove(turnstileWidgetIdRef.current);
+        turnstileWidgetIdRef.current = null;
+      }
+      setTurnstileToken('');
+    };
+  }, [mode]);
 
   const switchMode = (nextMode) => {
     setMode(nextMode);
@@ -26,6 +68,7 @@ export default function LoginView({ apiUrl, onAuthSuccess, externalError = '' })
     setUsername('');
     setPassword('');
     setConfirmPassword('');
+    setTurnstileToken('');
   };
 
   const handleFillDemo = (roleKey) => {
@@ -47,18 +90,28 @@ export default function LoginView({ apiUrl, onAuthSuccess, externalError = '' })
       setError('Konfirmasi password belum cocok dengan password pertama.');
       return;
     }
+    if (mode === 'register' && !turnstileToken) {
+      setError('Selesaikan verifikasi "Saya bukan robot" terlebih dahulu.');
+      return;
+    }
 
     setSubmitting(true);
     try {
       const endpoint = mode === 'register' ? '/register' : '/login';
+      const payload =
+        mode === 'register' ? { username, password, turnstileToken } : { username, password };
       const res = await fetch(`${apiUrl}${endpoint}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username, password }),
+        body: JSON.stringify(payload),
       });
       const data = await res.json();
       if (!res.ok) {
         setError(data.message || data.error || 'Gagal memproses autentikasi.');
+        if (mode === 'register' && turnstileWidgetIdRef.current !== null && window.turnstile) {
+          window.turnstile.reset(turnstileWidgetIdRef.current);
+          setTurnstileToken('');
+        }
         return;
       }
       await onAuthSuccess(data.token, data.user);
@@ -188,25 +241,28 @@ export default function LoginView({ apiUrl, onAuthSuccess, externalError = '' })
             </div>
 
             {isRegister && (
-              <div className="mk-field-group">
-                <label className="mk-field-label" htmlFor="auth-confirm">
-                  Ulangi Password
-                </label>
-                <div className="mk-input-wrap">
-                  <input
-                    id="auth-confirm"
-                    className="mk-text-input"
-                    type={showPassword ? 'text' : 'password'}
-                    placeholder="Ketik ulang password"
-                    value={confirmPassword}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
-                    onFocus={() => setPasswordFocused(true)}
-                    onBlur={() => setPasswordFocused(false)}
-                    autoComplete="new-password"
-                    required
-                  />
+              <>
+                <div className="mk-field-group">
+                  <label className="mk-field-label" htmlFor="auth-confirm">
+                    Ulangi Password
+                  </label>
+                  <div className="mk-input-wrap">
+                    <input
+                      id="auth-confirm"
+                      className="mk-text-input"
+                      type={showPassword ? 'text' : 'password'}
+                      placeholder="Ketik ulang password"
+                      value={confirmPassword}
+                      onChange={(e) => setConfirmPassword(e.target.value)}
+                      onFocus={() => setPasswordFocused(true)}
+                      onBlur={() => setPasswordFocused(false)}
+                      autoComplete="new-password"
+                      required
+                    />
+                  </div>
                 </div>
-              </div>
+                <div className="turnstile-wrap" ref={turnstileRef} />
+              </>
             )}
 
             {displayError && (

@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import LeaderboardView from './LeaderboardView';
+import { playSfx } from '../utils/audio';
 import {
   SvgArt,
   MoniMascot,
@@ -6,6 +8,7 @@ import {
   UIIcons,
   BadgeMedal,
   TutorialModal,
+  AudioControls,
   useToasts,
   ToastRegion,
 } from './MonsakunAssets';
@@ -21,6 +24,7 @@ export default function StudentLevelsView({
   onOpenStaffPanel,
   onLogout,
 }) {
+  const [activeNav, setActiveNav] = useState('home'); // 'home' | 'leaderboard'
   const [joinCodeInput, setJoinCodeInput] = useState('');
   const [tutorialOpen, setTutorialOpen] = useState(false);
   const { toasts, pushToast } = useToasts();
@@ -98,11 +102,24 @@ export default function StudentLevelsView({
 
   // Active quest banner level
   const bannerLevel =
-    mainLevels.find((l) => !l.isCompleted) ||
-    classLevels.find((l) => !l.isCompleted) ||
+    mainLevels.find((l) => !l.isCompleted && !l.isLocked) ||
+    classLevels.find((l) => !l.isCompleted && !l.isLocked) ||
     mainLevels[0] ||
     levels[0] ||
     null;
+
+  const handleSelectLevel = (lvl) => {
+    if (lvl.isLocked) {
+      playSfx('locked');
+      pushToast(
+        `Selesaikan Level ${Math.max(1, lvl.level_number - 1)} terlebih dahulu untuk membuka Level ${lvl.level_number}.`,
+        'coral'
+      );
+      return;
+    }
+    playSfx('click');
+    onStartLevel(lvl.id);
+  };
 
   const bannerTotal = Number(bannerLevel?.totalQuestions) || 10;
   const bannerDone = Number(bannerLevel?.completedQuestions) || 0;
@@ -128,14 +145,35 @@ export default function StudentLevelsView({
         </div>
 
         <nav className="student-nav-list" aria-label="Menu Siswa">
-          <button type="button" className="student-nav-btn active">
+          <button
+            type="button"
+            className={`student-nav-btn ${activeNav === 'home' ? 'active' : ''}`}
+            onClick={() => {
+              playSfx('switch');
+              setActiveNav('home');
+            }}
+          >
             {UIIcons.home}
             <span>Beranda</span>
           </button>
           <button
             type="button"
+            className={`student-nav-btn ${activeNav === 'leaderboard' ? 'active' : ''}`}
+            onClick={() => {
+              playSfx('switch');
+              setActiveNav('leaderboard');
+            }}
+          >
+            {UIIcons.trophy}
+            <span>Peringkat</span>
+          </button>
+          <button
+            type="button"
             className="student-nav-btn"
-            onClick={() => setTutorialOpen(true)}
+            onClick={() => {
+              playSfx('click');
+              setTutorialOpen(true);
+            }}
           >
             {UIIcons.help}
             <span>Cara Main</span>
@@ -152,6 +190,7 @@ export default function StudentLevelsView({
         )}
 
         <div className="student-sidebar-foot">
+          <AudioControls variant="sidebar" />
           <button type="button" className="logout-btn" onClick={onLogout}>
             {UIIcons.logout}
             <span>Keluar</span>
@@ -160,6 +199,10 @@ export default function StudentLevelsView({
       </aside>
 
       <main className="student-main view-animate">
+        {activeNav === 'leaderboard' ? (
+          <LeaderboardView apiUrl={apiUrl} authHeaders={authHeaders} />
+        ) : (
+          <>
         <h1 className="page-greet-title">Halo, {user?.username}!</h1>
         <p className="page-greet-sub">Siap menyusun soal cerita hari ini?</p>
 
@@ -267,7 +310,9 @@ export default function StudentLevelsView({
           <>
             <div className="sec-head">
               <h2 className="sec-title">Soal Utama</h2>
-              <span className="sec-meta">Semua level terbuka · pilih untuk mulai</span>
+              <span className="sec-meta">
+                Selesaikan level sebelumnya untuk membuka level berikutnya
+              </span>
             </div>
             <section className="levels-adventure-grid">
               {mainLevels.map((lvl, idx) => {
@@ -275,25 +320,32 @@ export default function StudentLevelsView({
                 const done = Number(lvl.completedQuestions) || 0;
                 const total = Number(lvl.totalQuestions) || 0;
                 const isDone = Boolean(lvl.isCompleted);
-                const isStarted = done > 0 && !isDone;
+                const isLocked = Boolean(lvl.isLocked);
+                const isStarted = !isLocked && done > 0 && !isDone;
 
                 return (
                   <article
                     key={lvl.id}
-                    className={`adventure-card lvl-${themeIdx}`}
+                    className={`adventure-card lvl-${themeIdx} ${isLocked ? 'is-locked' : ''}`}
                     role="button"
                     tabIndex={0}
-                    onClick={() => onStartLevel(lvl.id)}
+                    aria-disabled={isLocked}
+                    onClick={() => handleSelectLevel(lvl)}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter' || e.key === ' ') {
                         e.preventDefault();
-                        onStartLevel(lvl.id);
+                        handleSelectLevel(lvl);
                       }
                     }}
                   >
                     <div className="adventure-card-top">
                       <div className="adv-status-pill num">
-                        {isDone ? (
+                        {isLocked ? (
+                          <>
+                            {UIIcons.lock}
+                            <span>Terkunci</span>
+                          </>
+                        ) : isDone ? (
                           <>
                             {UIIcons.check}
                             <span>Tuntas</span>
@@ -313,7 +365,12 @@ export default function StudentLevelsView({
                     </div>
 
                     <div className="adventure-card-cta">
-                      {isStarted ? (
+                      {isLocked ? (
+                        <span className="btn-locked-pill">
+                          {UIIcons.lock}
+                          <span>Selesaikan Level {Math.max(1, lvl.level_number - 1)}</span>
+                        </span>
+                      ) : isStarted ? (
                         <span className="btn-gold-3d btn-sm">Lanjutkan Level</span>
                       ) : (
                         <span className="btn-white-pill">
@@ -343,20 +400,26 @@ export default function StudentLevelsView({
                 const done = Number(lvl.completedQuestions) || 0;
                 const total = Number(lvl.totalQuestions) || 0;
                 const isDone = Boolean(lvl.isCompleted);
-                const isStarted = done > 0 && !isDone;
+                const isLocked = Boolean(lvl.isLocked);
+                const isStarted = !isLocked && done > 0 && !isDone;
 
                 return (
-                  <article key={lvl.id} className="class-level-card">
+                  <article
+                    key={lvl.id}
+                    className={`class-level-card ${isLocked ? 'is-locked' : ''}`}
+                  >
                     <div className="class-level-left">
                       <div className={`class-level-icon ${idx % 2 === 0 ? 'blue' : 'violet'}`}>
-                        {idx % 2 === 0 ? UIIcons.book : UIIcons.bolt}
+                        {isLocked ? UIIcons.lock : idx % 2 === 0 ? UIIcons.book : UIIcons.bolt}
                       </div>
                       <div>
                         <h3 className="class-level-name">
                           Level {lvl.level_number} · {lvl.title}
                         </h3>
                         <p className="class-level-sub num">
-                          {isDone
+                          {isLocked
+                            ? `Terkunci · Selesaikan Level ${Math.max(1, lvl.level_number - 1)} dulu`
+                            : isDone
                             ? `Tuntas ${total}/${total} soal`
                             : isStarted
                             ? `Sedang Dikerjakan ${done}/${total} soal`
@@ -366,11 +429,28 @@ export default function StudentLevelsView({
                     </div>
                     <button
                       type="button"
-                      className={isStarted || isDone ? 'btn-primary' : 'btn-soft btn-soft-blue'}
+                      className={
+                        isLocked
+                          ? 'btn-soft'
+                          : isStarted || isDone
+                          ? 'btn-primary'
+                          : 'btn-soft btn-soft-blue'
+                      }
                       style={{ minHeight: 40, padding: '0 18px', borderRadius: 999 }}
-                      onClick={() => onStartLevel(lvl.id)}
+                      onClick={() => handleSelectLevel(lvl)}
                     >
-                      {isDone ? 'Mainkan Lagi' : isStarted ? 'Lanjutkan' : 'Mulai'}
+                      {isLocked ? (
+                        <>
+                          {UIIcons.lock}
+                          <span>Terkunci</span>
+                        </>
+                      ) : isDone ? (
+                        'Mainkan Lagi'
+                      ) : isStarted ? (
+                        'Lanjutkan'
+                      ) : (
+                        'Mulai'
+                      )}
                     </button>
                   </article>
                 );
@@ -401,12 +481,26 @@ export default function StudentLevelsView({
             </div>
           ))}
         </section>
+          </>
+        )}
       </main>
 
       <nav className="mobile-bottom-nav" aria-label="Navigasi Bawah">
-        <button type="button" className="mob-nav-item active">
+        <button
+          type="button"
+          className={`mob-nav-item ${activeNav === 'home' ? 'active' : ''}`}
+          onClick={() => setActiveNav('home')}
+        >
           {UIIcons.home}
           <span>Beranda</span>
+        </button>
+        <button
+          type="button"
+          className={`mob-nav-item ${activeNav === 'leaderboard' ? 'active' : ''}`}
+          onClick={() => setActiveNav('leaderboard')}
+        >
+          {UIIcons.trophy}
+          <span>Peringkat</span>
         </button>
         <button type="button" className="mob-nav-item" onClick={() => setTutorialOpen(true)}>
           {UIIcons.help}

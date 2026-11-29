@@ -8,14 +8,22 @@ const MAX_QUESTIONS_PER_LEVEL = 10;
 const ERROR_TYPE_LABELS = {
   SYNTAX: 'Struktur Kalimat (Urutan Slot)',
   OBJECT: 'Objek Cerita Tidak Konsisten',
-  OPERATION: 'Jenis Operasi (+ / -) Tidak Sesuai',
+  OPERATION: 'Jenis Operasi (+ / − / × / ÷) Tidak Sesuai',
   NUMBER_ORDER: 'Urutan Angka Terbalik',
   NUMBER_VALUE: 'Angka Tidak Sesuai Rumus',
 };
 
+const ERROR_TYPE_SHORT = {
+  SYNTAX: 'Urutan Slot',
+  OBJECT: 'Objek Cerita',
+  OPERATION: 'Jenis Operasi',
+  NUMBER_ORDER: 'Urutan Angka',
+  NUMBER_VALUE: 'Nilai Angka',
+};
+
 function validateAndNormalizeCards(cards) {
   const validRoles = new Set(['INITIAL', 'CHANGE', 'QUESTION']);
-  const validOps = new Set(['ADD', 'SUB']);
+  const validOps = new Set(['ADD', 'SUB', 'MUL', 'DIV']);
   if (!Array.isArray(cards) || cards.length < 3) {
     return { error: 'Minimal harus ada 3 kartu kalimat.' };
   }
@@ -178,11 +186,15 @@ async function buildAdminDashboardData(actor, classIdParam) {
     NUMBER_ORDER: 0,
     NUMBER_VALUE: 0,
   };
+  const errorsByUser = {};
   let totalErrorsLogged = 0;
   for (const log of errorLogRows) {
     if (errorCounts[log.error_type] !== undefined) {
       errorCounts[log.error_type] += 1;
       totalErrorsLogged += 1;
+      if (!errorsByUser[log.user_id]) errorsByUser[log.user_id] = {};
+      errorsByUser[log.user_id][log.error_type] =
+        (errorsByUser[log.user_id][log.error_type] || 0) + 1;
     }
   }
 
@@ -208,6 +220,13 @@ async function buildAdminDashboardData(actor, classIdParam) {
     for (const r of completedRecords) {
       completedByLevel[r.level_id] = (completedByLevel[r.level_id] || 0) + 1;
     }
+    const levelBreakdown = {};
+    for (const lvl of levelRows) {
+      levelBreakdown[lvl.id] = {
+        done: completedByLevel[lvl.id] || 0,
+        total: questionsPerLevel[lvl.id] || 0,
+      };
+    }
     const completedLevels = levelRows.filter((lvl) => {
       const needed = questionsPerLevel[lvl.id] || 0;
       return needed > 0 && (completedByLevel[lvl.id] || 0) >= needed;
@@ -216,11 +235,23 @@ async function buildAdminDashboardData(actor, classIdParam) {
     const completionRate =
       totalQuestions > 0 ? Math.round((completedQuestions / totalQuestions) * 100) : 0;
 
-    const scoreSum = completedRecords.reduce((sum, r) => {
+    const totalPoints = completedRecords.reduce((sum, r) => {
       const att = Math.max(1, Number(r.attempts) || 1);
       return sum + Math.max(60, 100 - (att - 1) * 10);
     }, 0);
-    const score = totalQuestions > 0 ? Math.round(scoreSum / totalQuestions) : 0;
+    const score = totalQuestions > 0 ? Math.round(totalPoints / totalQuestions) : 0;
+    const avgScorePerQuestion =
+      completedQuestions > 0 ? Math.round(totalPoints / completedQuestions) : 0;
+
+    const userErrs = errorsByUser[student.id] || {};
+    const topErrEntry = Object.entries(userErrs).sort((a, b) => b[1] - a[1])[0] || null;
+    const topError = topErrEntry
+      ? {
+          type: topErrEntry[0],
+          label: ERROR_TYPE_SHORT[topErrEntry[0]] || topErrEntry[0],
+          count: topErrEntry[1],
+        }
+      : null;
 
     const completedDates = records
       .map((r) => r.completed_at)
@@ -247,14 +278,35 @@ async function buildAdminDashboardData(actor, classIdParam) {
       totalLevels,
       completedQuestions,
       totalQuestions,
+      levelBreakdown,
       completionRate,
       totalAttempts,
+      totalPoints,
+      avgScorePerQuestion,
       score,
+      topError,
       lastCompletedAt: completedDates[0] || null,
       status,
       note,
     };
   });
+
+  const rankedIds = [...students]
+    .sort(
+      (a, b) =>
+        b.totalPoints - a.totalPoints ||
+        b.completedQuestions - a.completedQuestions ||
+        b.avgScorePerQuestion - a.avgScorePerQuestion ||
+        a.username.localeCompare(b.username)
+    )
+    .map((s) => s.id);
+  const rankMap = {};
+  rankedIds.forEach((id, idx) => {
+    rankMap[id] = idx + 1;
+  });
+  for (const s of students) {
+    s.rank = rankMap[s.id];
+  }
 
   const totalStudents = students.length;
   const avgCompletionRate =
@@ -268,6 +320,11 @@ async function buildAdminDashboardData(actor, classIdParam) {
       : 0;
   const highestScore = totalStudents > 0 ? Math.max(...scores) : 0;
   const lowestScore = totalStudents > 0 ? Math.min(...scores) : 0;
+  const highestScorer =
+    totalStudents > 0
+      ? [...students].sort((a, b) => b.score - a.score || b.totalPoints - a.totalPoints)[0]
+      : null;
+  const highestScorerName = highestScorer && highestScorer.score > 0 ? highestScorer.username : '';
 
   const completedAllCount = students.filter((s) => s.status === 'Tuntas').length;
   const needsGuidanceCount = students.filter((s) => s.status === 'Perlu Pendampingan').length;
@@ -331,6 +388,7 @@ async function buildAdminDashboardData(actor, classIdParam) {
       avgCompletionRate,
       avgScore,
       highestScore,
+      highestScorerName,
       lowestScore,
       completedAllCount,
       needsGuidanceCount,
@@ -775,7 +833,9 @@ router.delete('/levels/:id', requireAuth, requireRole('teacher', 'admin'), async
 // Kelola User (khusus admin)
 router.get('/users', requireAuth, requireRole('admin'), async (req, res) => {
   try {
-    const [rows] = await pool.query('SELECT id, username, role FROM users ORDER BY id ASC');
+    const [rows] = await pool.query(
+      'SELECT id, username, role, created_at FROM users ORDER BY id ASC'
+    );
     res.json(rows);
   } catch (err) {
     res.status(500).json({ error: err.message });

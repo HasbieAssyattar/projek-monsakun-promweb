@@ -16,6 +16,12 @@ async function ensureSchema(hashPassword) {
     await pool.query(
       "ALTER TABLE users MODIFY COLUMN role ENUM('student', 'teacher', 'admin') NOT NULL DEFAULT 'student'"
     );
+    const [uCreatedCol] = await pool.query("SHOW COLUMNS FROM users LIKE 'created_at'");
+    if (uCreatedCol.length === 0) {
+      await pool.query(
+        'ALTER TABLE users ADD COLUMN created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP'
+      );
+    }
     const [cbCol] = await pool.query("SHOW COLUMNS FROM levels LIKE 'created_by'");
     if (cbCol.length === 0) {
       await pool.query('ALTER TABLE levels ADD COLUMN created_by INT NULL AFTER target_equation');
@@ -29,13 +35,17 @@ async function ensureSchema(hashPassword) {
     const [opCol] = await pool.query("SHOW COLUMNS FROM cards LIKE 'operation_type'");
     if (opCol.length === 0) {
       await pool.query(
-        "ALTER TABLE cards ADD COLUMN operation_type ENUM('ADD', 'SUB') NULL AFTER quantity"
+        "ALTER TABLE cards ADD COLUMN operation_type ENUM('ADD', 'SUB', 'MUL', 'DIV') NULL AFTER quantity"
       );
       await pool.query(
         `UPDATE cards c
          JOIN questions q ON q.id = c.question_id
          SET c.operation_type = IF(q.target_equation LIKE '%-%', 'SUB', 'ADD')
          WHERE c.card_role = 'CHANGE' AND c.operation_type IS NULL`
+      );
+    } else if (!String(opCol[0].Type || '').includes('MUL')) {
+      await pool.query(
+        "ALTER TABLE cards MODIFY COLUMN operation_type ENUM('ADD', 'SUB', 'MUL', 'DIV') NULL"
       );
     }
 

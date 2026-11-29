@@ -1,5 +1,6 @@
 /* eslint-disable react-refresh/only-export-components */
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useEffect, useRef } from 'react';
+import { useAudioPrefs } from '../utils/audio';
 
 const RAW_SVGS = {
   "logo_moni_mark": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 128 128\" width=\"128\" height=\"128\" fill=\"none\"><rect x=\"4\" y=\"8\" width=\"120\" height=\"116\" rx=\"30\" fill=\"#1D4ED8\"/><rect x=\"4\" y=\"4\" width=\"120\" height=\"114\" rx=\"30\" fill=\"#2563EB\"/><circle cx=\"64\" cy=\"64\" r=\"46\" fill=\"#3B82F6\" opacity=\"0.45\"/><path d=\"M104 16 L106.5 22 L112.5 24.5 L106.5 27 L104 33 L101.5 27 L95.5 24.5 L101.5 22 Z\" fill=\"#FACC15\"/><path d=\"M35 55 L26 21 C25 15 32 12 37 16 L60 36 Z\" fill=\"#F59E0B\"/><path d=\"M26 21 C25 15 32 12 37 16 L44 22 L31 32 Z\" fill=\"#1E293B\"/><path d=\"M38 50 L34 28 L52 42 Z\" fill=\"#FFFBF2\"/><path d=\"M93 55 L102 21 C103 15 96 12 91 16 L68 36 Z\" fill=\"#F59E0B\"/><path d=\"M102 21 C103 15 96 12 91 16 L84 22 L97 32 Z\" fill=\"#1E293B\"/><path d=\"M90 50 L94 28 L76 42 Z\" fill=\"#FFFBF2\"/><path d=\"M26 67 C26 44 43 32 64 32 C85 32 102 44 102 67 C102 85 88 99 64 99 C40 99 26 85 26 67 Z\" fill=\"#FBBF24\"/><path d=\"M28 71 L20 76 L31 82 Z\" fill=\"#FFFBF2\"/><path d=\"M100 71 L108 76 L97 82 Z\" fill=\"#FFFBF2\"/><path d=\"M28 71 C36 66 46 71 54 74 C60 71 68 71 74 74 C82 71 92 66 100 71 C97 88 84 99 64 99 C44 99 31 88 28 71 Z\" fill=\"#FFFBF2\"/><path d=\"M58 33 L64 24 L70 33 Z\" fill=\"#F59E0B\"/><path d=\"M36 96 C46 104 82 104 92 96 C95 103 91 112 82 114 C72 116 56 116 46 114 C37 112 33 103 36 96 Z\" fill=\"#FB7185\"/><rect x=\"54\" y=\"100\" width=\"20\" height=\"11\" rx=\"5.5\" fill=\"#F43F5E\"/><circle cx=\"47\" cy=\"63\" r=\"14.5\" fill=\"#E0F2FE\" fill-opacity=\"0.65\" stroke=\"#1D4ED8\" stroke-width=\"4.5\"/><circle cx=\"81\" cy=\"63\" r=\"14.5\" fill=\"#E0F2FE\" fill-opacity=\"0.65\" stroke=\"#1D4ED8\" stroke-width=\"4.5\"/><path d=\"M61.5 63 Q64 60 66.5 63\" stroke=\"#1D4ED8\" stroke-width=\"4.5\" stroke-linecap=\"round\"/><circle cx=\"47.5\" cy=\"63\" r=\"5\" fill=\"#1E293B\"/><circle cx=\"49.5\" cy=\"60.8\" r=\"1.9\" fill=\"#FFFFFF\"/><circle cx=\"80.5\" cy=\"63\" r=\"5\" fill=\"#1E293B\"/><circle cx=\"82.5\" cy=\"60.8\" r=\"1.9\" fill=\"#FFFFFF\"/><ellipse cx=\"34\" cy=\"77\" rx=\"5.2\" ry=\"3\" fill=\"#FB7185\" opacity=\"0.55\"/><ellipse cx=\"94\" cy=\"77\" rx=\"5.2\" ry=\"3\" fill=\"#FB7185\" opacity=\"0.55\"/><path d=\"M59 74 C59 71.8 69 71.8 69 74 C69 77 66.2 80 64 80 C61.8 80 59 77 59 74 Z\" fill=\"#1E293B\"/><path d=\"M55 84 Q64 92 73 84\" stroke=\"#1E293B\" stroke-width=\"3.2\" stroke-linecap=\"round\"/></svg>",
@@ -237,6 +238,30 @@ export const UIIcons = {
       <circle cx="4" cy="9" r="1.5" /><circle cx="10" cy="9" r="1.5" />
       <circle cx="4" cy="14" r="1.5" /><circle cx="10" cy="14" r="1.5" />
     </svg>
+  ),
+  warning: (
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z" />
+      <line x1="12" y1="9" x2="12" y2="13" /><line x1="12" y1="17" x2="12.01" y2="17" />
+    </svg>
+  ),
+  lock: (
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="4" y="11" width="16" height="10" rx="2.5" />
+      <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+    </svg>
+  ),
+  volumeOn: (
+    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+      <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+    </svg>
+  ),
+  volumeOff: (
+    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+      <line x1="23" y1="9" x2="17" y2="15" /><line x1="17" y1="9" x2="23" y2="15" />
+    </svg>
   )
 };
 
@@ -332,9 +357,13 @@ export function TutorialModal({ open, onClose }) {
 
 export function ConfirmDialog({ dialog, onClose }) {
   if (!dialog) return null;
+  const isPrimary = dialog.tone === 'primary';
   return (
     <div className="mk-modal-backdrop" onClick={(e) => e.target === e.currentTarget && onClose()}>
       <div className="mk-modal-card compact" role="dialog" aria-modal="true">
+        <div className={`mk-dialog-icon ${isPrimary ? 'primary' : 'danger'}`}>
+          {isPrimary ? UIIcons.reset : UIIcons.warning}
+        </div>
         <h3 className="mk-dialog-title">{dialog.title}</h3>
         <p className="mk-dialog-msg">{dialog.message}</p>
         <div className="mk-dialog-actions">
@@ -343,7 +372,7 @@ export function ConfirmDialog({ dialog, onClose }) {
           </button>
           <button
             type="button"
-            className={dialog.tone === 'primary' ? 'btn-primary-mk' : 'btn-danger-solid'}
+            className={isPrimary ? 'btn-primary-mk' : 'btn-danger-solid'}
             onClick={async () => {
               const fn = dialog.onConfirm;
               onClose();
@@ -406,6 +435,106 @@ export function useToasts() {
     }, 3000);
   }, []);
   return { toasts, pushToast };
+}
+
+export function ClassSelect({ value, options, onChange, ariaLabel = 'Pilih kelas' }) {
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (e) => {
+      if (rootRef.current && !rootRef.current.contains(e.target)) setOpen(false);
+    };
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [open]);
+
+  const selected = options.find((o) => String(o.value) === String(value)) || options[0] || null;
+
+  return (
+    <div className={`mk-select ${open ? 'is-open' : ''}`} ref={rootRef}>
+      <button
+        type="button"
+        className="mk-select-trigger"
+        aria-label={ariaLabel}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        onClick={() => setOpen((prev) => !prev)}
+      >
+        <span className="mk-select-label">
+          {selected ? selected.label : 'Pilih kelas'}
+          {selected?.meta && <span className="mk-select-meta num">{selected.meta}</span>}
+        </span>
+        <svg
+          className="mk-select-chevron"
+          width="16"
+          height="16"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2.5"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+        >
+          <polyline points="6 9 12 15 18 9" />
+        </svg>
+      </button>
+
+      {open && (
+        <ul className="mk-select-menu" role="listbox" aria-label={ariaLabel}>
+          {options.map((opt) => {
+            const isSelected = String(opt.value) === String(value);
+            return (
+              <li key={String(opt.value)} role="option" aria-selected={isSelected}>
+                <button
+                  type="button"
+                  className={`mk-select-option ${isSelected ? 'selected' : ''}`}
+                  onClick={() => {
+                    onChange(String(opt.value));
+                    setOpen(false);
+                  }}
+                >
+                  <span className="mk-select-option-main">
+                    <span>{opt.label}</span>
+                    {opt.meta && <span className="mk-select-code num">{opt.meta}</span>}
+                  </span>
+                  {isSelected && <span className="mk-select-check">{UIIcons.check}</span>}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+export function AudioControls({ variant = 'sidebar' }) {
+  const { sfxEnabled, toggleSfx } = useAudioPrefs();
+  const isTopbar = variant === 'topbar';
+  return (
+    <div className={`audio-controls ${isTopbar ? 'is-topbar' : ''}`}>
+      <button
+        type="button"
+        className={`audio-toggle-btn ${sfxEnabled ? 'is-on' : 'is-off'}`}
+        onClick={toggleSfx}
+        aria-pressed={sfxEnabled}
+        title={sfxEnabled ? 'Matikan Efek Suara (SFX)' : 'Nyalakan Efek Suara (SFX)'}
+      >
+        {sfxEnabled ? UIIcons.volumeOn : UIIcons.volumeOff}
+        <span>Suara {sfxEnabled ? 'On' : 'Off'}</span>
+      </button>
+    </div>
+  );
 }
 
 export function ToastRegion({ toasts }) {

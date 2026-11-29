@@ -5,13 +5,67 @@ const { requireAuth } = require('../auth');
 const router = express.Router();
 
 function parseEquation(equation) {
-  const match = String(equation || '').match(/(\d+)\s*([+\-x×*÷/])\s*(\d+)/);
+  const match = String(equation || '').match(/(\d+)\s*([+\-−x×*÷/])\s*(\d+)/i);
   if (!match) return { first: 3, second: 4, op: 'ADD' };
-  const symbol = match[2];
+  const symbol = match[2].toLowerCase();
   let op = null;
   if (symbol === '+') op = 'ADD';
-  else if (symbol === '-') op = 'SUB';
+  else if (symbol === '-' || symbol === '−') op = 'SUB';
+  else if (symbol === 'x' || symbol === '×' || symbol === '*') op = 'MUL';
+  else if (symbol === '÷' || symbol === '/') op = 'DIV';
   return { first: Number(match[1]), second: Number(match[3]), op };
+}
+
+function annotateLevelLocks(levels, role) {
+  if (role !== 'student') {
+    return levels.map((lvl) => ({ ...lvl, isLocked: false }));
+  }
+  const prevDoneByGroup = {};
+  return levels.map((lvl) => {
+    const groupKey = lvl.class_id === null || lvl.class_id === undefined ? 'MAIN' : `CLASS_${lvl.class_id}`;
+    const prevDone = prevDoneByGroup[groupKey] ?? true;
+    const isLocked = !prevDone;
+    prevDoneByGroup[groupKey] = prevDone && Boolean(lvl.isCompleted);
+    return { ...lvl, isLocked };
+  });
+}
+
+async function isLevelUnlockedForStudent(studentId, level) {
+  const isMain = level.class_id === null || level.class_id === undefined;
+  const [prevLevels] = isMain
+    ? await pool.query(
+        'SELECT id FROM levels WHERE class_id IS NULL AND level_number < ? ORDER BY level_number ASC',
+        [level.level_number]
+      )
+    : await pool.query(
+        'SELECT id FROM levels WHERE class_id = ? AND level_number < ? ORDER BY level_number ASC',
+        [level.class_id, level.level_number]
+      );
+  if (prevLevels.length === 0) return true;
+
+  const prevIds = prevLevels.map((l) => l.id);
+  const [[qCounts], [doneCounts], [progRows]] = await Promise.all([
+    pool.query('SELECT level_id, COUNT(*) AS total FROM questions WHERE level_id IN (?) GROUP BY level_id', [
+      prevIds,
+    ]),
+    pool.query(
+      'SELECT level_id, COUNT(*) AS done FROM user_question_progress WHERE user_id = ? AND level_id IN (?) AND is_completed = 1 GROUP BY level_id',
+      [studentId, prevIds]
+    ),
+    pool.query(
+      'SELECT level_id, is_completed FROM user_progress WHERE user_id = ? AND level_id IN (?)',
+      [studentId, prevIds]
+    ),
+  ]);
+
+  const totalMap = Object.fromEntries(qCounts.map((r) => [r.level_id, Number(r.total) || 0]));
+  const doneMap = Object.fromEntries(doneCounts.map((r) => [r.level_id, Number(r.done) || 0]));
+  const progMap = Object.fromEntries(progRows.map((r) => [r.level_id, Boolean(r.is_completed)]));
+
+  return prevIds.every((prevId) => {
+    const total = totalMap[prevId] || 0;
+    return total > 0 ? (doneMap[prevId] || 0) >= total : Boolean(progMap[prevId]);
+  });
 }
 
 async function canAccessLevel(actor, level) {
@@ -95,7 +149,13 @@ function evaluateStorySlots([slot1, slot2, slot3], targetEquation) {
   const { first: expectedFirst, second: expectedSecond, op: expectedOp } =
     parseEquation(targetEquation);
   if (expectedOp && slot2.operation_type && slot2.operation_type !== expectedOp) {
-    const expectedText = expectedOp === 'ADD' ? 'penjumlahan (+)' : 'pengurangan (-)';
+    const opLabels = {
+      ADD: 'penjumlahan (+)',
+      SUB: 'pengurangan (−)',
+      MUL: 'perkalian (×)',
+      DIV: 'pembagian (÷)',
+    };
+    const expectedText = opLabels[expectedOp] || expectedOp;
     return {
       isCorrect: false,
       errorType: 'OPERATION',
@@ -200,7 +260,7 @@ router.get('/', requireAuth, async (req, res) => {
       };
     });
 
-    res.json(levels);
+    res.json(annotateLevelLocks(levels, actor.role));
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -218,6 +278,11 @@ router.get('/:id', requireAuth, async (req, res) => {
 
     if (!(await canAccessLevel(actor, level))) {
       return res.status(403).json({ message: 'Kamu tidak memiliki akses ke level ini.' });
+    }
+    if (actor.role === 'student' && !(await isLevelUnlockedForStudent(actor.id, level))) {
+      return res.status(403).json({
+        message: 'Selesaikan level sebelumnya terlebih dahulu untuk membuka level ini.',
+      });
     }
 
     const [[questionRows], [cardsRows], [uqpRows]] = await Promise.all([
@@ -277,6 +342,12 @@ router.post('/:id/check', requireAuth, async (req, res) => {
       return res.status(403).json({
         isCorrect: false,
         feedback: 'Kamu tidak memiliki akses ke level ini.',
+      });
+    }
+    if (actor.role === 'student' && !(await isLevelUnlockedForStudent(actor.id, levelRows[0]))) {
+      return res.status(403).json({
+        isCorrect: false,
+        feedback: 'Selesaikan level sebelumnya terlebih dahulu untuk membuka level ini.',
       });
     }
 
@@ -359,5 +430,6 @@ router.post('/:id/check', requireAuth, async (req, res) => {
 
 router.parseEquation = parseEquation;
 router.evaluateStorySlots = evaluateStorySlots;
+router.annotateLevelLocks = annotateLevelLocks;
 
 module.exports = router;

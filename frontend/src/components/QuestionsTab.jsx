@@ -7,14 +7,61 @@ const createDefaultQuestionCards = () => [
   { sentence_text: '', card_role: 'QUESTION', object_name: '', quantity: '', operation_type: '' },
 ];
 
+const OP_BUTTONS = [
+  { code: 'ADD', symbol: '+', label: 'Tambah' },
+  { code: 'SUB', symbol: '−', label: 'Kurang' },
+  { code: 'MUL', symbol: '×', label: 'Kali' },
+  { code: 'DIV', symbol: '÷', label: 'Bagi' },
+];
+
+function parseEquationParts(equationStr) {
+  const m = String(equationStr || '').match(/(\d+)\s*([+\-−x×*÷/])\s*(\d+)/i);
+  if (!m) return { a: '', op: 'ADD', b: '' };
+  const sym = m[2].toLowerCase();
+  const op =
+    sym === '-' || sym === '−'
+      ? 'SUB'
+      : sym === 'x' || sym === '×' || sym === '*'
+      ? 'MUL'
+      : sym === '÷' || sym === '/'
+      ? 'DIV'
+      : 'ADD';
+  return { a: m[1], op, b: m[3] };
+}
+
+function buildEquationString(a, op, b) {
+  const symMap = { ADD: '+', SUB: '-', MUL: '×', DIV: '÷' };
+  const sym = symMap[op] || '+';
+  const n1 = Number(a);
+  const n2 = Number(b);
+  if (a === '' || b === '' || !Number.isFinite(n1) || !Number.isFinite(n2)) {
+    return `${a || '?'} ${sym} ${b || '?'} = ?`;
+  }
+  let res = '?';
+  if (op === 'ADD') res = n1 + n2;
+  else if (op === 'SUB') res = n1 - n2;
+  else if (op === 'MUL') res = n1 * n2;
+  else if (op === 'DIV') res = n2 !== 0 ? Number((n1 / n2).toFixed(2)) : '?';
+  return `${n1} ${sym} ${n2} = ${res}`;
+}
+
 // Client-side Triplet validator synced 1:1 with backend evaluateStorySlots
 function validateDraftCombination(equationStr, cards) {
-  const eqMatch = String(equationStr || '').match(/(\d+)\s*([+\-x×*÷/])\s*(\d+)/);
+  const eqMatch = String(equationStr || '').match(/(\d+)\s*([+\-−x×*÷/])\s*(\d+)/i);
   const hasEquation = Boolean(eqMatch);
   const expectedFirst = eqMatch ? Number(eqMatch[1]) : null;
-  const rawSym = eqMatch ? eqMatch[2] : '+';
+  const rawSym = eqMatch ? eqMatch[2].toLowerCase() : '+';
   const expectedSecond = eqMatch ? Number(eqMatch[3]) : null;
-  const expectedOp = rawSym === '-' ? 'SUB' : rawSym === '+' ? 'ADD' : null;
+  const expectedOp =
+    rawSym === '-' || rawSym === '−'
+      ? 'SUB'
+      : rawSym === 'x' || rawSym === '×' || rawSym === '*'
+      ? 'MUL'
+      : rawSym === '÷' || rawSym === '/'
+      ? 'DIV'
+      : rawSym === '+'
+      ? 'ADD'
+      : null;
 
   const filled = cards.filter((c) => c.sentence_text.trim() !== '');
   const hasInitial = filled.some((c) => c.card_role === 'INITIAL');
@@ -404,16 +451,68 @@ export default function QuestionsTab({
               </>
             )}
 
-            <div className="form-field">
-              <label htmlFor="q-equation">TARGET OPERASI HITUNG</label>
-              <input
-                id="q-equation"
-                type="text"
-                placeholder="Contoh: 9 - 4 = 5 atau 6 + 4 = 10"
-                value={newEquation}
-                onChange={(e) => setNewEquation(e.target.value)}
-                required
-              />
+            <div className="form-field form-field-full">
+              <label htmlFor="q-equation">TARGET HITUNGAN (+, −, ×, ÷)</label>
+              <div className="op-builder-row">
+                <input
+                  type="number"
+                  min="0"
+                  aria-label="Angka pertama"
+                  className="op-num-input num"
+                  placeholder="8"
+                  value={parseEquationParts(newEquation).a}
+                  onChange={(e) => {
+                    const parts = parseEquationParts(newEquation);
+                    setNewEquation(buildEquationString(e.target.value, parts.op, parts.b));
+                  }}
+                />
+                <div className="op-btn-group" role="group" aria-label="Pilih operator matematika">
+                  {OP_BUTTONS.map((btn) => {
+                    const active = parseEquationParts(newEquation).op === btn.code;
+                    return (
+                      <button
+                        key={btn.code}
+                        type="button"
+                        title={btn.label}
+                        className={`op-picker-btn ${active ? 'active' : ''}`}
+                        onClick={() => {
+                          const parts = parseEquationParts(newEquation);
+                          setNewEquation(buildEquationString(parts.a, btn.code, parts.b));
+                          setNewCards((prev) =>
+                            prev.map((c) =>
+                              c.card_role === 'CHANGE' ? { ...c, operation_type: btn.code } : c
+                            )
+                          );
+                        }}
+                      >
+                        {btn.symbol}
+                      </button>
+                    );
+                  })}
+                </div>
+                <input
+                  type="number"
+                  min="0"
+                  aria-label="Angka kedua"
+                  className="op-num-input num"
+                  placeholder="5"
+                  value={parseEquationParts(newEquation).b}
+                  onChange={(e) => {
+                    const parts = parseEquationParts(newEquation);
+                    setNewEquation(buildEquationString(parts.a, parts.op, e.target.value));
+                  }}
+                />
+                <span className="op-eq-equals">= ?</span>
+                <input
+                  id="q-equation"
+                  type="text"
+                  className="op-eq-raw num"
+                  placeholder="Contoh: 8 + 5 = 13 atau 12 ÷ 4 = 3"
+                  value={newEquation}
+                  onChange={(e) => setNewEquation(e.target.value)}
+                  required
+                />
+              </div>
             </div>
           </div>
 
@@ -531,7 +630,9 @@ export default function QuestionsTab({
                       ) : (
                         <>
                           <option value="ADD">Operasi: Penjumlahan (+)</option>
-                          <option value="SUB">Operasi: Pengurangan (-)</option>
+                          <option value="SUB">Operasi: Pengurangan (−)</option>
+                          <option value="MUL">Operasi: Perkalian (×)</option>
+                          <option value="DIV">Operasi: Pembagian (÷)</option>
                         </>
                       )}
                     </select>

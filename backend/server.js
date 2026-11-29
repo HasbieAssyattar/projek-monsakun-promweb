@@ -7,6 +7,7 @@ const authRoutes = require('./routes/auth');
 const levelRoutes = require('./routes/levels');
 const classRoutes = require('./routes/classes');
 const adminRoutes = require('./routes/admin');
+const leaderboardRoutes = require('./routes/leaderboard');
 
 const app = express();
 const allowedOrigins = (process.env.CORS_ORIGIN || 'http://localhost:5173')
@@ -27,6 +28,7 @@ app.use('/api', authRoutes);
 app.use('/api/levels', levelRoutes);
 app.use('/api', classRoutes);
 app.use('/api/admin', adminRoutes);
+app.use('/api/leaderboard', leaderboardRoutes);
 
 const PORT = process.env.PORT || 5000;
 (async () => {
