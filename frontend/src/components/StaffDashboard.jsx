@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import ClassesTab from './ClassesTab';
 import QuestionsTab from './QuestionsTab';
+import { UIIcons, ConfirmDialog, useToasts, ToastRegion } from './MonsakunAssets';
 
 export default function StaffDashboard({
   apiUrl,
@@ -26,6 +27,8 @@ export default function StaffDashboard({
   const [newUserPassword, setNewUserPassword] = useState('');
   const [newUserRole, setNewUserRole] = useState('student');
   const [userNotice, setUserNotice] = useState(null);
+  const [confirmDialog, setConfirmDialog] = useState(null);
+  const { toasts, pushToast } = useToasts();
 
   const loadDashboardData = useCallback(
     async (classId) => {
@@ -122,8 +125,10 @@ export default function StaffDashboard({
       a.click();
       a.remove();
       URL.revokeObjectURL(url);
+      pushToast('Rekap nilai CSV berhasil diunduh (nilai-monsakun.csv)');
     } catch (err) {
       setError(err.message || 'Gagal mengunduh CSV.');
+      pushToast(err.message || 'Gagal mengunduh CSV.', 'coral');
     }
   };
 
@@ -145,27 +150,39 @@ export default function StaffDashboard({
       setNewUserUsername('');
       setNewUserPassword('');
       setNewUserRole('student');
-      setUserNotice({ type: 'correct', text: `Akun "${data.username}" (${data.role}) ditambahkan.` });
+      const msg = `Akun "${data.username}" (${data.role}) ditambahkan.`;
+      setUserNotice({ type: 'correct', text: msg });
+      pushToast(msg);
       await fetchAll();
     } catch (err) {
       setUserNotice({ type: 'wrong', text: err.message });
+      pushToast(err.message || 'Gagal menambahkan user.', 'coral');
     }
   };
 
-  const handleDeleteUser = async (u) => {
-    if (!window.confirm(`Hapus akun "${u.username}" (${u.role})?`)) return;
-    try {
-      const res = await fetch(`${apiUrl}/admin/users/${u.id}`, {
-        method: 'DELETE',
-        headers: authHeaders(),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.message || data.error);
-      setUserNotice({ type: 'correct', text: `Akun "${u.username}" dihapus.` });
-      await fetchAll();
-    } catch (err) {
-      setUserNotice({ type: 'wrong', text: err.message });
-    }
+  const handleDeleteUser = (u) => {
+    setConfirmDialog({
+      title: `Hapus Akun "${u.username}"?`,
+      message: `Akun dengan role "${u.role}" ini akan dihapus permanen dari sistem MONSAKUN.`,
+      confirmLabel: 'Hapus Akun',
+      onConfirm: async () => {
+        try {
+          const res = await fetch(`${apiUrl}/admin/users/${u.id}`, {
+            method: 'DELETE',
+            headers: authHeaders(),
+          });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.message || data.error);
+          const msg = `Akun "${u.username}" dihapus.`;
+          setUserNotice({ type: 'correct', text: msg });
+          pushToast(msg);
+          await fetchAll();
+        } catch (err) {
+          setUserNotice({ type: 'wrong', text: err.message });
+          pushToast(err.message || 'Gagal menghapus user.', 'coral');
+        }
+      },
+    });
   };
 
   const summary = adminData?.summary ?? {
@@ -202,14 +219,12 @@ export default function StaffDashboard({
     <div className="admin-shell">
       <aside className="admin-sidebar">
         <div className="sidebar-brand">
-          <span className="brand-triplet" aria-hidden="true">
-            <span />
-            <span />
-            <span />
-          </span>
-          <div>
-            <strong className="sidebar-brand-name">MONSAKUN</strong>
-            <span className="sidebar-brand-role">{isAdmin ? 'Panel Admin' : 'Panel Guru'}</span>
+          <div className="mk-brand-mark">
+            <div className="mk-brand-icon">{UIIcons.foxMark}</div>
+            <div>
+              <span className="mk-brand-title">MONSAKUN</span>
+              <div className="mk-brand-sub">{isAdmin ? 'Panel Guru & Admin' : 'Panel Guru'}</div>
+            </div>
           </div>
         </div>
 
@@ -219,7 +234,7 @@ export default function StaffDashboard({
             className={`sidebar-nav-item ${tab === 'overview' ? 'active' : ''}`}
             onClick={() => setTab('overview')}
           >
-            Ringkasan
+            <span>Ringkasan</span>
           </button>
           <button
             type="button"
@@ -258,41 +273,47 @@ export default function StaffDashboard({
 
         <div className="sidebar-footer">
           <span className="sidebar-user">
-            {user?.username} ({isAdmin ? 'Admin' : 'Guru'})
+            Login: {user?.username} ({isAdmin ? 'Admin' : 'Guru'})
           </span>
-          <button type="button" onClick={onOpenStudentPanel} className="btn-secondary btn-full">
+          <button type="button" onClick={onOpenStudentPanel} className="btn-soft btn-full">
             Panel Siswa
           </button>
-          <button type="button" onClick={onLogout} className="btn-secondary btn-full">
-            Keluar
+          <button
+            type="button"
+            onClick={onLogout}
+            className="logout-btn"
+            style={{ justifyContent: 'center', width: '100%' }}
+          >
+            {UIIcons.logout}
+            <span>Keluar</span>
           </button>
         </div>
       </aside>
 
-      <main className="admin-main">
+      <main className="admin-main view-animate">
         <header className="top-bar">
           <div>
             <h2>
               {tab === 'overview'
-                ? 'Ringkasan Siswa'
+                ? 'Ringkasan Kelas'
                 : tab === 'classes'
-                ? 'Kelola Kelas'
+                ? 'Manajemen Kelas'
                 : tab === 'questions'
-                ? 'Kelola Soal'
+                ? 'Buat & Kelola Soal Cerita'
                 : tab === 'users'
                 ? 'Kelola User'
-                : 'Analitik & Nilai'}
+                : 'Analitik & Rekap Nilai'}
             </h2>
             <p className="admin-subtitle">
               {tab === 'overview'
-                ? 'Ketuntasan dan pemantauan progres siswa'
+                ? 'Pantau progres ketuntasan siswa dan deteksi siapa yang perlu pendampingan.'
                 : tab === 'classes'
-                ? 'Buat kelas, bagikan kode, dan kelola anggota siswa'
+                ? 'Buat kelas dengan kode gabung otomatis dan kelola anggota siswa.'
                 : tab === 'questions'
-                ? 'Tambah atau ubah soal cerita beserta kartu kalimatnya'
+                ? 'Susun target operasi dan kartu kalimat dengan pratinjau langsung tampilan siswa.'
                 : tab === 'users'
-                ? 'Tambah atau hapus akun siswa, guru, dan admin'
-                : 'Distribusi hasil belajar, pola kesalahan, rekap nilai, & ekspor CSV'}
+                ? 'Tambahkan atau hapus akun siswa, guru, dan admin pada sistem.'
+                : 'Pola kesalahan 5 tipe diagnostik, distribusi status, dan ekspor CSV lengkap.'}
             </p>
           </div>
           <div className="admin-header-actions">
@@ -312,22 +333,28 @@ export default function StaffDashboard({
               </select>
             )}
             {tab === 'analytics' && (
-              <button type="button" onClick={handleDownloadCsv} className="btn-primary">
-                Unduh Nilai CSV
+              <button type="button" onClick={handleDownloadCsv} className="btn-emerald">
+                {UIIcons.download}
+                <span>Export CSV</span>
               </button>
             )}
             <button
               type="button"
               onClick={() => fetchAll()}
-              className="btn-secondary"
+              className="btn-outline"
               disabled={loading}
             >
-              {loading ? 'Memuat...' : 'Muat Ulang'}
+              {UIIcons.refresh}
+              <span>{loading ? 'Memuat...' : 'Muat Ulang'}</span>
             </button>
           </div>
         </header>
 
-        {error && <div className="feedback-box wrong">{error}</div>}
+        {error && (
+          <div className="feedback-box wrong" style={{ marginBottom: 18, marginTop: 0 }}>
+            {error}
+          </div>
+        )}
 
         {tab === 'overview' && (
           <>
@@ -335,11 +362,15 @@ export default function StaffDashboard({
               <div className="card-box kpi-card">
                 <span className="kpi-label">Jumlah Siswa</span>
                 <strong className="kpi-value">{summary.totalStudents}</strong>
-                <span className="kpi-meta">{summary.completedAllCount} tuntas semua soal</span>
+                <span className="kpi-meta" style={{ color: 'var(--state-success)' }}>
+                  {summary.completedAllCount} tuntas semua soal
+                </span>
               </div>
               <div className="card-box kpi-card">
                 <span className="kpi-label">Rata-rata Ketuntasan</span>
-                <strong className="kpi-value">{summary.avgCompletionRate}%</strong>
+                <strong className="kpi-value" style={{ color: 'var(--brand-primary)' }}>
+                  {summary.avgCompletionRate}%
+                </strong>
                 <span className="kpi-meta">Dari {summary.totalQuestions} soal tersedia</span>
               </div>
               <div
@@ -357,13 +388,13 @@ export default function StaffDashboard({
             </div>
 
             <div className="card-box">
-              <h3 className="section-title">Ketuntasan per Level</h3>
+              <h3 className="section-title">Progres Ketuntasan per Level</h3>
               <div className="level-stats-list">
-                {levelStats.map((lvl) => (
+                {levelStats.map((lvl, idx) => (
                   <div key={lvl.id} className="level-stat-row">
                     <div className="level-stat-info">
                       <strong>
-                        Level {lvl.levelNumber}: {lvl.title}
+                        Level {lvl.levelNumber} · {lvl.title}
                       </strong>
                       <span className="level-stat-meta">
                         {lvl.totalQuestions} soal · {lvl.completedCount}/{lvl.totalStudents} siswa
@@ -371,7 +402,10 @@ export default function StaffDashboard({
                       </span>
                     </div>
                     <div className="progress-track">
-                      <div className="progress-fill" style={{ width: `${lvl.completionRate}%` }} />
+                      <div
+                        className={`progress-fill ${idx % 2 === 0 ? 'tone-success' : ''}`}
+                        style={{ width: `${lvl.completionRate}%` }}
+                      />
                     </div>
                     <span className="level-stat-pct">{lvl.completionRate}%</span>
                   </div>
@@ -390,7 +424,7 @@ export default function StaffDashboard({
                       className={`filter-pill ${studentFilter === key ? 'active' : ''}`}
                       onClick={() => setStudentFilter(key)}
                     >
-                      {key === 'ALL' ? 'Semua' : key}
+                      {key === 'ALL' ? `Semua (${allStudents.length})` : key}
                     </button>
                   ))}
                 </div>
@@ -418,7 +452,9 @@ export default function StaffDashboard({
                     ) : (
                       filteredStudents.map((s) => (
                         <tr key={s.id}>
-                          <td><strong>{s.username}</strong></td>
+                          <td>
+                            <strong>{s.username}</strong>
+                          </td>
                           <td className="num-col">
                             {s.completedQuestions ?? 0}/{s.totalQuestions ?? 0}
                           </td>
@@ -447,6 +483,7 @@ export default function StaffDashboard({
             authHeaders={authHeaders}
             onClearSelectedClass={() => setSelectedClassId('')}
             onRefresh={fetchAll}
+            pushToast={pushToast}
           />
         )}
 
@@ -458,6 +495,7 @@ export default function StaffDashboard({
             adminClasses={adminClasses}
             authHeaders={authHeaders}
             onRefresh={fetchAll}
+            pushToast={pushToast}
           />
         )}
 
@@ -465,18 +503,24 @@ export default function StaffDashboard({
           <>
             <div className="kpi-grid">
               <div className="card-box kpi-card">
-                <span className="kpi-label">Rata-rata Nilai</span>
-                <strong className="kpi-value">{summary.avgScore}</strong>
-                <span className="kpi-meta">Skala 0 – 100</span>
+                <span className="kpi-label">Rata-rata Skor Kelas</span>
+                <strong className="kpi-value" style={{ color: 'var(--brand-primary)' }}>
+                  {summary.avgScore}
+                </strong>
+                <span className="kpi-meta">Skala 0 hingga 100</span>
               </div>
               <div className="card-box kpi-card">
-                <span className="kpi-label">Nilai Tertinggi</span>
-                <strong className="kpi-value">{summary.highestScore}</strong>
+                <span className="kpi-label">Skor Tertinggi</span>
+                <strong className="kpi-value" style={{ color: 'var(--state-success)' }}>
+                  {summary.highestScore}
+                </strong>
                 <span className="kpi-meta">Dari {summary.totalStudents} siswa</span>
               </div>
               <div className="card-box kpi-card">
-                <span className="kpi-label">Nilai Terendah</span>
-                <strong className="kpi-value">{summary.lowestScore}</strong>
+                <span className="kpi-label">Skor Terendah</span>
+                <strong className="kpi-value" style={{ color: 'var(--state-coral)' }}>
+                  {summary.lowestScore}
+                </strong>
                 <span className="kpi-meta">{summary.notStartedCount} belum mulai</span>
               </div>
               <div className="card-box kpi-card">
@@ -511,11 +555,11 @@ export default function StaffDashboard({
 
               <div className="card-box analytics-card">
                 <h3 className="section-title">
-                  Pola Kesalahan Siswa ({summary.totalErrorsLogged} tercatat)
+                  5 Pola Kesalahan Siswa ({summary.totalErrorsLogged} tercatat)
                 </h3>
                 {summary.totalErrorsLogged === 0 ? (
                   <p className="admin-subtitle">
-                    Belum ada catatan kesalahan jawaban pada cakupan ini.
+                    Belum ada catatan kesalahan jawaban pada cakupan kelas ini.
                   </p>
                 ) : (
                   <div className="distribution-list">
@@ -544,17 +588,14 @@ export default function StaffDashboard({
               <div className="table-header-row">
                 <div>
                   <h3 className="section-title">Rekap Nilai Siswa</h3>
-                  <p className="score-rule-note">
-                    Aturan nilai: 100 per soal tuntas pada percobaan pertama, -10 per percobaan
-                    ulang (minimal 60 jika tuntas).
+                  <p className="admin-subtitle" style={{ fontSize: 12.5 }}>
+                    Aturan nilai: 100 poin percobaan pertama, dikurangi 10 per percobaan ulang
+                    (minimal 60 jika tuntas).
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={handleDownloadCsv}
-                  className="btn-secondary btn-compact"
-                >
-                  Ekspor CSV
+                <button type="button" onClick={handleDownloadCsv} className="btn-soft btn-soft-blue">
+                  {UIIcons.download}
+                  <span>Ekspor CSV</span>
                 </button>
               </div>
 
@@ -580,13 +621,17 @@ export default function StaffDashboard({
                     ) : (
                       allStudents.map((s) => (
                         <tr key={s.id}>
-                          <td><strong>{s.username}</strong></td>
+                          <td>
+                            <strong>{s.username}</strong>
+                          </td>
                           <td className="num-col">
                             {s.completedQuestions ?? 0}/{s.totalQuestions ?? 0}
                           </td>
                           <td className="num-col">{s.completionRate}%</td>
                           <td className="num-col">{s.totalAttempts}x</td>
-                          <td className="num-col"><strong>{s.score}</strong></td>
+                          <td className="num-col">
+                            <strong>{s.score}</strong>
+                          </td>
                           <td>
                             <span className={statusBadgeClass(s.status)}>{s.status}</span>
                           </td>
@@ -620,7 +665,7 @@ export default function StaffDashboard({
                   <label htmlFor="u-password">Password</label>
                   <input
                     id="u-password"
-                    type="text"
+                    type="password"
                     placeholder="Password awal"
                     value={newUserPassword}
                     onChange={(e) => setNewUserPassword(e.target.value)}
@@ -641,7 +686,8 @@ export default function StaffDashboard({
                   </select>
                 </div>
                 <button type="submit" className="btn-primary">
-                  Tambah User
+                  {UIIcons.plus}
+                  <span>Tambah User</span>
                 </button>
               </form>
               {userNotice && (
@@ -650,7 +696,7 @@ export default function StaffDashboard({
             </div>
 
             <div className="card-box">
-              <h3 className="section-title">Daftar Akun ({adminUsers.length})</h3>
+              <h3 className="section-title">Daftar Akun Terdaftar ({adminUsers.length})</h3>
               <div className="table-wrap">
                 <table className="admin-table">
                   <thead>
@@ -665,7 +711,9 @@ export default function StaffDashboard({
                     {adminUsers.map((u) => (
                       <tr key={u.id}>
                         <td>{u.id}</td>
-                        <td><strong>{u.username}</strong></td>
+                        <td>
+                          <strong>{u.username}</strong>
+                        </td>
                         <td>
                           <span
                             className={
@@ -682,11 +730,12 @@ export default function StaffDashboard({
                         <td className="num-col">
                           <button
                             type="button"
-                            className="btn-secondary btn-compact"
+                            className="btn-danger-soft"
                             disabled={u.id === user?.id}
                             onClick={() => handleDeleteUser(u)}
                           >
-                            Hapus
+                            {UIIcons.trash}
+                            <span>Hapus</span>
                           </button>
                         </td>
                       </tr>
@@ -698,6 +747,9 @@ export default function StaffDashboard({
           </>
         )}
       </main>
+
+      <ConfirmDialog dialog={confirmDialog} onClose={() => setConfirmDialog(null)} />
+      <ToastRegion toasts={toasts} />
     </div>
   );
 }

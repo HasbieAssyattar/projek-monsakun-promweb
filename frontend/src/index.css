@@ -1,46 +1,82 @@
 :root {
-  --bg: #f6f5f1;
-  --surface: #ffffff;
-  --surface-subtle: #faf9f6;
-  --border: rgba(24, 24, 27, 0.1);
-  --border-strong: rgba(24, 24, 27, 0.18);
+  --bg-canvas: #FFFBF2;
+  --bg: #FFFBF2;
+  --bg-surface: #FFFFFF;
+  --surface: #FFFFFF;
+  --bg-subtle: #F1F5F9;
+  --surface-subtle: #F8FAFC;
+  --bg-tray: #EFE9DC;
 
-  --text-primary: #18181b;
-  --text-secondary: #52525b;
-  --text-muted: #71717a;
+  --brand-primary: #2563EB;
+  --brand-primary-dark: #1D4ED8;
+  --brand-primary-soft: #EFF6FF;
+  --accent: #2563EB;
+  --accent-hover: #1D4ED8;
+  --accent-soft: #EFF6FF;
+  --accent-border: #BFDBFE;
 
-  --accent: #1d4ed8;
-  --accent-hover: #1e40af;
-  --accent-soft: #eff6ff;
-  --accent-border: #bfdbfe;
+  --brand-sky: #38BDF8;
+  --brand-sky-dark: #0284C7;
+  --brand-sky-soft: #F0F9FF;
 
-  --card-ink: #1c1917;
-  --card-ink-hover: #292524;
-  --card-paper: #fffbeb;
-  --card-paper-border: #d97706;
+  --reward-gold: #FACC15;
+  --reward-amber: #F59E0B;
+  --reward-lip: #D97706;
+  --reward-soft: #FEF9C3;
 
-  --success-bg: #ecfdf5;
-  --success-border: #a7f3d0;
-  --success-text: #065f46;
+  --warm-slot-bg: #FFFBEB;
+  --warm-slot-border: #F59E0B;
+  --warm-slot-ink: #B45309;
 
-  --danger-bg: #fef2f2;
-  --danger-border: #fecaca;
-  --danger-text: #991b1b;
+  --state-success: #10B981;
+  --state-success-dark: #059669;
+  --state-success-soft: #ECFDF5;
+  --success-bg: #ECFDF5;
+  --success-border: #6EE7B7;
+  --success-text: #065F46;
 
-  --warning-bg: #fffbeb;
-  --warning-text: #92400e;
+  --state-coral: #FB7185;
+  --state-coral-dark: #E11D48;
+  --state-coral-soft: #FFF1F2;
+  --danger-bg: #FFF1F2;
+  --danger-border: #FDA4AF;
+  --danger-text: #9F1239;
 
-  --shadow-sm: 0 1px 2px rgba(24, 24, 27, 0.05);
-  --shadow-md: 0 4px 12px rgba(24, 24, 27, 0.07);
-  --shadow-lg: 0 14px 28px rgba(24, 24, 27, 0.16);
+  --warning-bg: #FFFBEB;
+  --warning-text: #92400E;
 
-  --radius-sm: 8px;
-  --radius-md: 12px;
-  --radius-lg: 16px;
+  --accent-violet: #8B5CF6;
+  --accent-violet-dark: #6D28D9;
+  --accent-violet-soft: #F5F3FF;
 
-  --ease: cubic-bezier(0.22, 1, 0.36, 1);
-  --sans: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-  --mono: ui-monospace, 'Cascadia Code', Consolas, monospace;
+  --text-primary: #1E293B;
+  --text-secondary: #64748B;
+  --text-muted: #94A3B8;
+
+  --border-soft: #E2E8F0;
+  --border-card: #CBD5E1;
+  --border: #E2E8F0;
+  --border-strong: #CBD5E1;
+
+  --font-display: 'Poppins', system-ui, -apple-system, sans-serif;
+  --font-body: 'Nunito Sans', system-ui, -apple-system, sans-serif;
+  --sans: 'Nunito Sans', system-ui, -apple-system, sans-serif;
+  --mono: 'Poppins', ui-monospace, sans-serif;
+
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --ease-exit: cubic-bezier(0.4, 0, 1, 1);
+  --ease: cubic-bezier(0.16, 1, 0.3, 1);
+
+  --radius-sm: 12px;
+  --radius-md: 16px;
+  --radius-lg: 22px;
+
+  --shadow-card: 0 8px 24px rgba(30, 41, 59, 0.05);
+  --shadow-float: 0 16px 40px rgba(30, 41, 59, 0.14);
+  --shadow-sm: 0 4px 14px rgba(30, 41, 59, 0.05);
+  --shadow-md: 0 8px 24px rgba(30, 41, 59, 0.08);
+  --shadow-lg: 0 16px 36px rgba(30, 41, 59, 0.16);
 
   color-scheme: light;
 }
@@ -49,41 +85,67 @@
 *::before,
 *::after {
   box-sizing: border-box;
+  margin: 0;
+  padding: 0;
 }
 
 html,
 body {
-  margin: 0;
-  padding: 0;
-  background-color: var(--bg);
+  min-height: 100%;
+  background-color: var(--bg-canvas);
   color: var(--text-primary);
-  font-family: var(--sans);
+  font-family: var(--font-body);
   font-size: 15px;
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  overflow-x: clip;
 }
 
 #root {
   min-height: 100svh;
 }
 
-h1,
-h2,
-h3,
-h4,
-p {
-  margin: 0;
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
+  font-size: inherit;
+  color: inherit;
 }
 
-button,
-input {
-  font: inherit;
+button {
+  cursor: pointer;
+  border: none;
+  background: none;
 }
 
 button:focus-visible,
 input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
 [tabindex]:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 3px solid rgba(37, 99, 235, 0.38);
   outline-offset: 2px;
+}
+
+svg {
+  display: block;
+  flex-shrink: 0;
+}
+
+.svg-fit {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.svg-fit svg {
+  width: 100%;
+  height: 100%;
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
 }

@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
+import { SvgArt, UIIcons, TutorialModal } from './MonsakunAssets';
 
 const DRAG_THRESHOLD_PX = 6;
 const CLICK_FLIGHT_MS = 260;
@@ -9,6 +10,39 @@ const SPRING_BACK_MS = 240;
 const prefersReducedMotion = () =>
   typeof window !== 'undefined' &&
   window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
+function parseDisplayEquation(rawEq) {
+  const str = String(rawEq || '').trim();
+  const m = str.match(/^(\d+)\s*([+\-x×*÷/])\s*(\d+)(?:\s*=\s*(\d+|\?))?$/i);
+  if (!m) return null;
+  const a = Number(m[1]);
+  const rawOp = m[2];
+  const b = Number(m[3]);
+  const opSym =
+    rawOp === '*' || rawOp.toLowerCase() === 'x' || rawOp === '×'
+      ? '×'
+      : rawOp === '/' || rawOp === '÷'
+      ? '÷'
+      : rawOp === '-'
+      ? '−'
+      : '+';
+  let result = m[4] && m[4] !== '?' ? m[4] : null;
+  if (result === null) {
+    if (opSym === '+') result = String(a + b);
+    else if (opSym === '−') result = String(a - b);
+    else if (opSym === '×') result = String(a * b);
+    else if (opSym === '÷' && b !== 0) result = String(Math.floor(a / b));
+  }
+  return { a, opSym, b, result: result ?? '?' };
+}
+
+const ERROR_TAG_LABELS = {
+  SYNTAX: 'Petunjuk · Urutan Cerita',
+  OBJECT: 'Petunjuk · Nama Benda',
+  OPERATION: 'Petunjuk · Operasi Hitung',
+  NUMBER_ORDER: 'Petunjuk · Urutan Angka',
+  NUMBER_VALUE: 'Petunjuk · Nilai Angka',
+};
 
 export default function GameWorkspace({
   apiUrl,
@@ -29,6 +63,8 @@ export default function GameWorkspace({
   const [slots, setSlots] = useState([null, null, null]);
   const [feedback, setFeedback] = useState(null);
   const [cardCoords, setCardCoords] = useState({});
+  const [tutorialOpen, setTutorialOpen] = useState(false);
+  const [celebrationOpen, setCelebrationOpen] = useState(false);
 
   const [isPointerTracking, setIsPointerTracking] = useState(false);
   const [dragVisual, setDragVisual] = useState(null);
@@ -164,6 +200,7 @@ export default function GameWorkspace({
     return null;
   }, []);
 
+  // Preserves exact free-position placement anywhere on the workspace container
   const placeCardFreely = useCallback((cardId, rect) => {
     const containerRect = gameContainerRef.current?.getBoundingClientRect();
     if (!containerRect) return;
@@ -460,6 +497,9 @@ export default function GameWorkspace({
           prev.map((q, i) => (i === currentQuestionIdx ? { ...q, isCompleted: true } : q))
         );
         onQuestionCompleted();
+        if (data.levelCompleted) {
+          scheduleTimer(() => setCelebrationOpen(true), 320);
+        }
       }
     } catch {
       setFeedback({
@@ -469,47 +509,62 @@ export default function GameWorkspace({
     }
   };
 
+  const rawEq = currentQuestion?.target_equation ?? level?.target_equation ?? '';
+  const parsedEq = parseDisplayEquation(rawEq);
+  const isCorrect = Boolean(feedback?.isCorrect);
+  const isError = Boolean(feedback && !feedback.isCorrect);
+
+  // Detect highlighted diagnostic slot if backend message mentions Slot 1 / 2 / 3
+  const errorText = String(feedback?.feedback || '');
+  const badSlotIdx = isError
+    ? errorText.includes('Slot 1')
+      ? 0
+      : errorText.includes('Slot 2')
+      ? 1
+      : errorText.includes('Slot 3')
+      ? 2
+      : -1
+    : -1;
+
+  const mascotPose = isCorrect
+    ? 'moni_05_happy'
+    : isError
+    ? 'moni_04_encouraging'
+    : 'moni_03_thinking';
+
+  const slotConfigs = [
+    { label: 'Keadaan Awal', placeholder: 'Geser atau klik kartu keadaan awal ke sini' },
+    { label: 'Kejadian / Perubahan', placeholder: 'Geser atau klik kartu kejadian ke sini' },
+    { label: 'Pertanyaan', placeholder: 'Geser atau klik kartu pertanyaan ke sini' },
+  ];
+
+  const completedCountInLevel = levelQuestions.filter((q) => q.isCompleted).length;
+
   return (
     <div
       ref={gameContainerRef}
-      className={`container game-container ${isDraggingActive ? 'is-dragging-active' : ''}`}
+      className={`game-screen game-container ${isDraggingActive ? 'is-dragging-active' : ''}`}
     >
-      <header className="top-bar">
-        <div className="admin-header-actions">
+      <header className="game-topbar">
+        <div className="game-topbar-left">
           <button
             type="button"
+            className="icon-circle-btn"
+            aria-label="Kembali ke daftar level"
             onClick={() => {
               clearTransientAnimations();
               onBackToLevels();
             }}
-            className="btn-secondary"
           >
-            &larr; Kembali ke Level
+            {UIIcons.back}
           </button>
-          {isStaff && (
-            <button
-              type="button"
-              onClick={() => {
-                clearTransientAnimations();
-                onOpenStaffPanel();
-              }}
-              className="btn-secondary"
-            >
-              {user?.role === 'admin' ? 'Panel Admin' : 'Panel Guru'}
-            </button>
-          )}
-        </div>
-        <span className="player-chip">
-          Pemain: <strong>{user?.username}</strong>
-        </span>
-      </header>
-
-      {levelQuestions.length > 0 && (
-        <div className="question-nav-bar" aria-label="Navigasi soal">
-          <span className="question-nav-label">
-            Soal {currentQuestionIdx + 1} dari {levelQuestions.length}
+          <span className="game-level-title">
+            Level {level?.level_number} · {level?.title}
           </span>
-          <div className="question-nav-pills">
+        </div>
+
+        {levelQuestions.length > 0 && (
+          <nav className="q-pills-nav" aria-label="Navigasi soal">
             {levelQuestions.map((q, idx) => (
               <button
                 key={q.id}
@@ -527,151 +582,181 @@ export default function GameWorkspace({
                 {q.question_number}
               </button>
             ))}
-          </div>
-        </div>
-      )}
+          </nav>
+        )}
 
-      <div className="card-box target-panel">
-        <div className="target-panel-copy">
-          <h3>
-            {level?.title} — Soal {currentQuestion?.question_number ?? 1}
-          </h3>
-          <p>{currentQuestion?.instruction ?? level?.instruction}</p>
-        </div>
-        <div className="equation-box">
-          Target operasi <span>{currentQuestion?.target_equation ?? level?.target_equation}</span>
-        </div>
-      </div>
-
-      <div className="game-workspace">
-        <div className="game-slots-col">
-          <div className="slots-section">
-            <h4 className="section-heading">
-              Susun 3 kartu soal cerita
-              <span className="section-hint">Geser ke kotak atau klik</span>
-            </h4>
-            <div className={`slots-container ${slotsFullPulse ? 'slots-full-pulse' : ''}`}>
-              {['1. Keadaan Awal', '2. Kejadian / Perubahan', '3. Pertanyaan'].map(
-                (label, index) => {
-                  const slotCard = slots[index];
-                  const isDragOrigin =
-                    dragVisual?.sourceType === 'slot' &&
-                    dragVisual.sourceSlotIndex === index;
-                  const isSelfSlot = isDragOrigin;
-                  const isDropReady = isDraggingActive && !isSelfSlot;
-                  const isDropTarget = isDropReady && dragVisual.hoveredSlotIndex === index;
-                  const isReceiving = flyingCards.some((item) => item.targetSlotIndex === index);
-
-                  return (
-                    <div
-                      key={index}
-                      ref={(el) => {
-                        slotRefs.current[index] = el;
-                      }}
-                      role={slotCard ? 'button' : undefined}
-                      tabIndex={slotCard ? 0 : -1}
-                      className={[
-                        'story-slot',
-                        slotCard ? 'filled' : '',
-                        isDragOrigin ? 'is-drag-origin' : '',
-                        isDropReady ? 'is-drop-ready' : '',
-                        isDropTarget ? 'is-drop-target' : '',
-                        isReceiving ? 'is-receiving' : '',
-                      ]
-                        .filter(Boolean)
-                        .join(' ')}
-                      onPointerDown={(e) =>
-                        slotCard && startPointerTracking(e, 'slot', slotCard, index)
-                      }
-                      onClick={() => slotCard && handleRemoveFromSlot(index)}
-                      onKeyDown={(e) => {
-                        if (slotCard && (e.key === 'Enter' || e.key === ' ')) {
-                          e.preventDefault();
-                          handleRemoveFromSlot(index);
-                        }
-                      }}
-                    >
-                      <div className="slot-top-row">
-                        <span className="slot-label">{label}</span>
-                        {isDropTarget ? (
-                          <span className="slot-drop-hint">
-                            {slotCard
-                              ? dragVisual?.sourceType === 'slot'
-                                ? 'Tukar posisi kartu'
-                                : 'Ganti kartu di slot ini'
-                              : 'Lepas di sini'}
-                          </span>
-                        ) : (
-                          slotCard &&
-                          !isDragOrigin && (
-                            <span className="slot-drag-grip" aria-hidden="true">
-                              ⋮⋮ Geser / Klik
-                            </span>
-                          )
-                        )}
-                      </div>
-
-                      {slotCard ? (
-                        <div
-                          key={slotDropKeys[index]}
-                          className={`slot-card-content ${
-                            slotDropKeys[index] > 0 ? 'animate-land' : ''
-                          } ${isReceiving || isDragOrigin ? 'is-hidden-while-moving' : ''}`}
-                        >
-                          <p className="slot-text">{slotCard.sentence_text}</p>
-                        </div>
-                      ) : (
-                        <p className="slot-text slot-placeholder">
-                          {isDropTarget
-                            ? 'Lepaskan kartu untuk mengisi kotak ini...'
-                            : 'Geser atau klik kartu ke kotak ini...'}
-                        </p>
-                      )}
-                    </div>
-                  );
-                }
-              )}
-            </div>
-          </div>
-
-          {feedback && (
-            <div className={`feedback-box ${feedback.isCorrect ? 'correct' : 'wrong'}`}>
-              <strong>{feedback.isCorrect ? 'Berhasil!' : 'Periksa Kembali:'}</strong>{' '}
-              {feedback.feedback}
-            </div>
-          )}
-
-          <div className="action-bar">
+        <div className="game-topbar-right">
+          <button
+            type="button"
+            className="top-pill-btn"
+            onClick={() => setTutorialOpen(true)}
+          >
+            {UIIcons.help}
+            <span>Cara Main</span>
+          </button>
+          {isStaff && (
             <button
               type="button"
-              className="btn-secondary"
+              className="top-pill-btn"
               onClick={() => {
-                const removedIds = slots.filter(Boolean).map((c) => c.id);
                 clearTransientAnimations();
-                setSlots([null, null, null]);
-                setSlotDropKeys([0, 0, 0]);
-                setFeedback(null);
-                removedIds.forEach((id) => markDeckReturnAnimation(id));
+                onOpenStaffPanel();
               }}
             >
-              Reset Slot
+              {UIIcons.monitor}
+              <span>{user?.role === 'admin' ? 'Admin' : 'Panel Guru'}</span>
             </button>
-            <button type="button" className="btn-primary" onClick={handleCheckAnswer}>
-              Periksa Susunan
-            </button>
-            {feedback?.isCorrect && currentQuestionIdx < levelQuestions.length - 1 && (
-              <button
-                type="button"
-                className="btn-primary"
-                onClick={() => selectQuestion(currentQuestionIdx + 1)}
-              >
-                Soal Berikutnya &rarr;
-              </button>
-            )}
-          </div>
+          )}
+          <span className="top-player-chip">{user?.username}</span>
         </div>
+      </header>
 
-        <div
+      <main className="game-body view-animate">
+        <section className="target-board">
+          <div>
+            <div className="target-kicker num">
+              Soal {currentQuestion?.question_number ?? 1} dari {levelQuestions.length || 1} ·{' '}
+              {level?.title}
+            </div>
+            <p className="target-instruction">
+              {currentQuestion?.instruction ?? level?.instruction}
+            </p>
+            <div className="equation-row">
+              {parsedEq ? (
+                <>
+                  <span className="eq-tile num-a">{parsedEq.a}</span>
+                  <span className="eq-tile op">{parsedEq.opSym}</span>
+                  <span className="eq-tile num-b">{parsedEq.b}</span>
+                  <span className="eq-tile eq-sign">=</span>
+                  <span className={`eq-tile qmark ${isCorrect ? 'solved' : ''}`}>
+                    {isCorrect ? parsedEq.result : '?'}
+                  </span>
+                </>
+              ) : (
+                <span className="eq-tile num-a" style={{ transform: 'none', padding: '0 20px' }}>
+                  {rawEq}
+                </span>
+              )}
+              <div className="multi-answer-tip">
+                {UIIcons.bulb}
+                <span>Satu soal bisa punya lebih dari 1 susunan cerita yang benar!</span>
+              </div>
+            </div>
+          </div>
+          <SvgArt name={mascotPose} className="target-mascot" />
+        </section>
+
+        <section aria-label="Tiga slot cerita matematika">
+          <div className={`slots-container ${slotsFullPulse ? 'slots-full-pulse' : ''}`}>
+            {slotConfigs.map((cfg, index) => {
+              const slotCard = slots[index];
+              const isDragOrigin =
+                dragVisual?.sourceType === 'slot' && dragVisual.sourceSlotIndex === index;
+              const isSelfSlot = isDragOrigin;
+              const isDropReady = isDraggingActive && !isSelfSlot;
+              const isDropTarget = isDropReady && dragVisual.hoveredSlotIndex === index;
+              const isReceiving = flyingCards.some((item) => item.targetSlotIndex === index);
+              const hasSlotErr = badSlotIdx === index;
+
+              return (
+                <div
+                  key={index}
+                  ref={(el) => {
+                    slotRefs.current[index] = el;
+                  }}
+                  role={slotCard ? 'button' : undefined}
+                  tabIndex={slotCard ? 0 : -1}
+                  className={[
+                    'story-slot',
+                    `slot-tone-${index}`,
+                    slotCard ? 'filled' : '',
+                    hasSlotErr ? 'slot-error' : '',
+                    isDragOrigin ? 'is-drag-origin' : '',
+                    isDropReady ? 'is-drop-ready' : '',
+                    isDropTarget ? 'is-drop-target' : '',
+                    isReceiving ? 'is-receiving' : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' ')}
+                  onPointerDown={(e) =>
+                    slotCard && startPointerTracking(e, 'slot', slotCard, index)
+                  }
+                  onClick={() => slotCard && handleRemoveFromSlot(index)}
+                  onKeyDown={(e) => {
+                    if (slotCard && (e.key === 'Enter' || e.key === ' ')) {
+                      e.preventDefault();
+                      handleRemoveFromSlot(index);
+                    }
+                  }}
+                >
+                  <div className="slot-top-row">
+                    <div className="slot-head-left">
+                      <span className="slot-num-badge num">{index + 1}</span>
+                      <span className="slot-label">
+                        {cfg.label}
+                        {hasSlotErr ? ' · Cek Lagi' : ''}
+                      </span>
+                    </div>
+                    {isDropTarget ? (
+                      <span className="slot-drop-hint">
+                        {slotCard
+                          ? dragVisual?.sourceType === 'slot'
+                            ? 'Tukar posisi'
+                            : 'Ganti kartu'
+                          : 'Lepas di sini'}
+                      </span>
+                    ) : (
+                      slotCard &&
+                      !isDragOrigin && (
+                        <span className="slot-drag-grip" aria-hidden="true">
+                          Geser / Klik
+                        </span>
+                      )
+                    )}
+                  </div>
+
+                  {slotCard ? (
+                    <div
+                      key={slotDropKeys[index]}
+                      className={`slot-card-content ${
+                        slotDropKeys[index] > 0 ? 'animate-land' : ''
+                      } ${isReceiving || isDragOrigin ? 'is-hidden-while-moving' : ''}`}
+                    >
+                      <p className="slot-text">{slotCard.sentence_text}</p>
+                      <span className="card-grip">{UIIcons.close}</span>
+                    </div>
+                  ) : (
+                    <p className="slot-placeholder">
+                      {isDropTarget ? 'Lepaskan kartu ke kotak ini...' : cfg.placeholder}
+                    </p>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </section>
+
+        {feedback && (
+          <section className={`mk-feedback-banner ${feedback.isCorrect ? 'success' : 'error'}`}>
+            <SvgArt
+              name={feedback.isCorrect ? 'moni_05_happy' : 'moni_04_encouraging'}
+              className="mk-feedback-mascot"
+            />
+            <div style={{ flex: 1 }}>
+              <span className="mk-feedback-tag">
+                {feedback.isCorrect
+                  ? 'Susunan Cerita Tepat!'
+                  : ERROR_TAG_LABELS[feedback.errorType] || 'Petunjuk Pemeriksaan'}
+              </span>
+              <h3 className="mk-feedback-title">
+                {feedback.isCorrect ? 'Hebat! Cerita matematikamu sudah sesuai!' : 'Yuk periksa sekali lagi!'}
+              </h3>
+              <p className="mk-feedback-desc">{feedback.feedback}</p>
+            </div>
+          </section>
+        )}
+
+        <section
           className={`deck-section ${
             isDraggingActive &&
             dragVisual?.sourceType === 'slot' &&
@@ -681,29 +766,20 @@ export default function GameWorkspace({
           }`}
         >
           <div className="deck-header">
-            <h4 className="section-heading">
-              Pilihan kartu kalimat
-              <span className="section-hint">Bebas digeser ke mana saja</span>
-            </h4>
-            {hasFreeCards && (
-              <button
-                type="button"
-                className="btn-secondary btn-compact"
-                onClick={() => setCardCoords({})}
-              >
-                Rapikan Kartu
-              </button>
-            )}
+            <span className="deck-title">Rak Kartu Kalimat</span>
+            <span className="deck-hint">
+              Klik untuk pasang, seret ke slot, atau geser bebas ke mana saja di layar
+            </span>
           </div>
           <div className="deck-grid">
             {dockedDeckCards.length === 0 && (
               <p className="deck-empty-note">
                 {freeDeckCards.length > 0
-                  ? 'Semua kartu sedang tersebar bebas di layar'
-                  : 'Semua kartu sudah masuk ke kotak jawaban'}
+                  ? 'Semua kartu sedang tersebar bebas di layar · klik Rapikan Kartu untuk mengembalikan ke rak'
+                  : 'Semua kartu sudah masuk ke kotak cerita di atas'}
               </p>
             )}
-            {dockedDeckCards.map((card) => {
+            {dockedDeckCards.map((card, idx) => {
               const isDragOrigin =
                 dragVisual?.sourceType === 'deck' && dragVisual.card.id === card.id;
               const isReturning = returningDeckIds.includes(card.id);
@@ -726,16 +802,73 @@ export default function GameWorkspace({
                   onPointerDown={(e) => startPointerTracking(e, 'deck', card, null)}
                   onClick={() => handleSelectCard(card)}
                 >
-                  <span className="card-grip" aria-hidden="true">⋮⋮</span>
+                  <span className={`card-accent-bar c-${idx % 4}`} />
+                  <span className="card-grip">{UIIcons.grip}</span>
                   <span className="card-text">{card.sentence_text}</span>
                 </button>
               );
             })}
           </div>
-        </div>
-      </div>
+        </section>
 
-      {freeDeckCards.map((card) => {
+        <footer className="game-action-bar">
+          <div className="game-action-left">
+            <button
+              type="button"
+              className="btn-soft"
+              onClick={() => {
+                const removedIds = slots.filter(Boolean).map((c) => c.id);
+                clearTransientAnimations();
+                setSlots([null, null, null]);
+                setSlotDropKeys([0, 0, 0]);
+                setFeedback(null);
+                removedIds.forEach((id) => markDeckReturnAnimation(id));
+              }}
+            >
+              {UIIcons.reset}
+              <span>Reset Slot</span>
+            </button>
+            <button
+              type="button"
+              className="btn-soft btn-soft-blue"
+              disabled={!hasFreeCards}
+              onClick={() => setCardCoords({})}
+            >
+              {UIIcons.grid}
+              <span>Rapikan Kartu{hasFreeCards ? ` (${freeDeckCards.length})` : ''}</span>
+            </button>
+          </div>
+
+          <div className="game-action-right">
+            <button type="button" className="btn-gold-3d" onClick={handleCheckAnswer}>
+              Periksa Susunan
+            </button>
+            {feedback?.isCorrect && currentQuestionIdx < levelQuestions.length - 1 && (
+              <button
+                type="button"
+                className="btn-primary"
+                style={{ minHeight: 52, padding: '0 24px', borderRadius: 16 }}
+                onClick={() => selectQuestion(currentQuestionIdx + 1)}
+              >
+                <span>Soal Berikutnya</span>
+              </button>
+            )}
+            {feedback?.isCorrect && completedCountInLevel >= levelQuestions.length && (
+              <button
+                type="button"
+                className="btn-emerald"
+                style={{ minHeight: 52, padding: '0 24px', borderRadius: 16 }}
+                onClick={() => setCelebrationOpen(true)}
+              >
+                <span>Selebrasi Level</span>
+              </button>
+            )}
+          </div>
+        </footer>
+      </main>
+
+      {/* Free-positioned cards scattered anywhere on the screen */}
+      {freeDeckCards.map((card, idx) => {
         const pos = cardCoords[card.id];
         const isDragOrigin =
           dragVisual?.sourceType === 'deck' && dragVisual.card.id === card.id;
@@ -760,12 +893,14 @@ export default function GameWorkspace({
             onPointerDown={(e) => startPointerTracking(e, 'deck', card, null)}
             onClick={() => handleSelectCard(card)}
           >
-            <span className="card-grip" aria-hidden="true">⋮⋮</span>
+            <span className={`card-accent-bar c-${idx % 4}`} />
+            <span className="card-grip">{UIIcons.grip}</span>
             <span className="card-text">{card.sentence_text}</span>
           </button>
         );
       })}
 
+      {/* FLIP flight cards */}
       {flyingCards.map((item) => {
         const targetOffsetX = item.variant === 'deck' ? 12 : 0;
         const targetOffsetY = item.variant === 'deck' ? 16 : 0;
@@ -795,6 +930,7 @@ export default function GameWorkspace({
         );
       })}
 
+      {/* Active pointer drag card */}
       {dragVisual && (
         <div
           aria-hidden="true"
@@ -814,8 +950,102 @@ export default function GameWorkspace({
                 : `translate3d(${dragVisual.dx}px, ${dragVisual.dy}px, 0) scale(1.04) rotate(-1.2deg)`,
           }}
         >
-          <span className="card-grip" aria-hidden="true">⋮⋮</span>
-          <span>{dragVisual.card.sentence_text}</span>
+          <span className="card-grip">{UIIcons.grip}</span>
+          <span className="card-text">{dragVisual.card.sentence_text}</span>
+        </div>
+      )}
+
+      <TutorialModal open={tutorialOpen} onClose={() => setTutorialOpen(false)} />
+
+      {celebrationOpen && (
+        <div
+          className="mk-modal-backdrop"
+          onClick={(e) => e.target === e.currentTarget && setCelebrationOpen(false)}
+        >
+          <div className="mk-modal-card" role="dialog" aria-modal="true">
+            <div className="celebration-cap">
+              <SvgArt name="moni_06_champion" style={{ width: 192, height: 192 }} />
+            </div>
+            <div className="celebration-body">
+              <h2
+                style={{
+                  fontFamily: 'var(--font-display)',
+                  fontWeight: 800,
+                  fontSize: 28,
+                  color: 'var(--text-primary)',
+                }}
+              >
+                Level {level?.level_number} Tuntas!
+              </h2>
+              <p
+                style={{
+                  fontSize: 14.5,
+                  fontWeight: 600,
+                  color: 'var(--text-secondary)',
+                  marginTop: 6,
+                }}
+              >
+                Luar biasa, {user?.username}! Kamu telah menyelesaikan seluruh soal pada{' '}
+                {level?.title}.
+              </p>
+              <div className="celebration-stats">
+                <div>
+                  <div style={{ fontSize: 11, fontWeight: 800, color: 'var(--text-secondary)' }}>
+                    SOAL TUNTAS
+                  </div>
+                  <div
+                    className="num"
+                    style={{
+                      fontFamily: 'var(--font-display)',
+                      fontWeight: 800,
+                      fontSize: 21,
+                      color: 'var(--state-success)',
+                      marginTop: 4,
+                    }}
+                  >
+                    {levelQuestions.length} / {levelQuestions.length}
+                  </div>
+                </div>
+                <div>
+                  <div style={{ fontSize: 11, fontWeight: 800, color: 'var(--text-secondary)' }}>
+                    STATUS LEVEL
+                  </div>
+                  <div
+                    style={{
+                      fontFamily: 'var(--font-display)',
+                      fontWeight: 800,
+                      fontSize: 20,
+                      color: 'var(--brand-primary)',
+                      marginTop: 4,
+                    }}
+                  >
+                    Selesai Sempurna
+                  </div>
+                </div>
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                <button
+                  type="button"
+                  className="btn-soft"
+                  style={{ minHeight: 50, borderRadius: 16 }}
+                  onClick={() => setCelebrationOpen(false)}
+                >
+                  Tetap di Soal
+                </button>
+                <button
+                  type="button"
+                  className="btn-gold-3d"
+                  onClick={() => {
+                    setCelebrationOpen(false);
+                    clearTransientAnimations();
+                    onBackToLevels();
+                  }}
+                >
+                  Kembali ke Level
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
       )}
     </div>
