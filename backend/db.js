@@ -1,13 +1,31 @@
 const mysql = require('mysql2/promise');
 
-const pool = mysql.createPool({
-  host: process.env.DB_HOST,
-  user: process.env.DB_USER,
-  password: process.env.DB_PASSWORD,
-  database: process.env.DB_NAME,
-  waitForConnections: true,
-  connectionLimit: 10,
-});
+function buildPoolConfig() {
+  const connectionUrl = process.env.MYSQL_URL || process.env.DATABASE_URL;
+  if (connectionUrl) {
+    const parsed = new URL(connectionUrl);
+    return {
+      host: parsed.hostname,
+      port: Number(parsed.port || 3306),
+      user: decodeURIComponent(parsed.username),
+      password: decodeURIComponent(parsed.password),
+      database: parsed.pathname.replace(/^\//, ''),
+      waitForConnections: true,
+      connectionLimit: 10,
+    };
+  }
+  return {
+    host: process.env.DB_HOST || process.env.MYSQLHOST,
+    port: Number(process.env.DB_PORT || process.env.MYSQLPORT || 3306),
+    user: process.env.DB_USER || process.env.MYSQLUSER,
+    password: process.env.DB_PASSWORD ?? process.env.MYSQLPASSWORD,
+    database: process.env.DB_NAME || process.env.MYSQLDATABASE,
+    waitForConnections: true,
+    connectionLimit: 10,
+  };
+}
+
+const pool = mysql.createPool(buildPoolConfig());
 
 // Pastikan skema lengkap tersedia saat MySQL aktif
 async function ensureSchema(hashPassword) {

@@ -5,7 +5,7 @@ import StudentLevelsView from './components/StudentLevelsView';
 import GameWorkspace from './components/GameWorkspace';
 import StaffDashboard from './components/StaffDashboard';
 
-const API_URL = import.meta.env.VITE_API_URL;
+const API_URL = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
 const isStaffRole = (role) => role === 'admin' || role === 'teacher';
 
 const readSavedToken = () => {
