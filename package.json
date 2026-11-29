@@ -2,6 +2,7 @@
   "name": "projek-monsakun-promweb",
   "private": true,
   "scripts": {
-    "dev": "node dev.mjs"
+    "dev": "node dev.mjs",
+    "postinstall": "node -e \"const{execSync}=require('node:child_process'),env={...process.env};delete env.npm_config_allow_scripts;['backend','frontend'].forEach(cwd=>execSync('npm install',{cwd,env,stdio:'inherit'}))\""
   }
 }
