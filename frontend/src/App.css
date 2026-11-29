@@ -4052,6 +4052,52 @@
   min-height: 65px;
 }
 
+/* =========================================================
+   MONI NATIVE CUSTOM CURSOR (Student & Login Scope Only)
+   0ms latency, zero trail, disabled on touch devices & Staff
+   ========================================================= */
+@media (hover: hover) and (pointer: fine) {
+  .auth-layout,
+  .student-shell,
+  .game-screen,
+  .mk-modal-backdrop {
+    cursor: url('/cursors/moni-default.svg') 4 4, auto;
+  }
+
+  .auth-layout button:not(:disabled),
+  .auth-layout a,
+  .student-shell button:not(:disabled),
+  .student-shell [role='button'],
+  .game-screen button:not(:disabled),
+  .mk-modal-backdrop button:not(:disabled) {
+    cursor: url('/cursors/moni-pointer.svg') 12 3, pointer;
+  }
+
+  .game-screen button.sentence-card,
+  .game-screen .sentence-card,
+  .game-screen .story-slot.filled {
+    cursor: url('/cursors/moni-grab.svg') 16 14, grab;
+  }
+
+  .game-screen.is-dragging-active,
+  .game-screen.is-dragging-active * {
+    cursor: url('/cursors/moni-grabbing.svg') 16 16, grabbing !important;
+  }
+
+  .auth-layout input,
+  .auth-layout textarea,
+  .student-shell input,
+  .student-shell textarea {
+    cursor: text;
+  }
+
+  .auth-layout button:disabled,
+  .student-shell button:disabled,
+  .game-screen button:disabled {
+    cursor: not-allowed;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
