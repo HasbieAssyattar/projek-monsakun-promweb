@@ -15,7 +15,7 @@ function generateJoinCode(length = 6) {
   return out;
 }
 
-router.get('/classes', requireAuth, requireRole('teacher', 'admin'), async (req, res) => {
+router.get('/classes', requireAuth, requireRole('teacher', 'admin'), async (req, res, next) => {
   try {
     const isTeacher = req.actor.role === 'teacher';
     const [rows] = await pool.query(
@@ -37,11 +37,11 @@ router.get('/classes', requireAuth, requireRole('teacher', 'admin'), async (req,
     );
     res.json(rows);
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    next(err);
   }
 });
 
-router.post('/classes', requireAuth, requireRole('teacher', 'admin'), async (req, res) => {
+router.post('/classes', requireAuth, requireRole('teacher', 'admin'), async (req, res, next) => {
   const cleanName = String(req.body.name || '').trim();
   if (!cleanName) {
     return res.status(400).json({ message: 'Nama kelas wajib diisi.' });
@@ -74,11 +74,11 @@ router.post('/classes', requireAuth, requireRole('teacher', 'admin'), async (req
       student_count: 0,
     });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    next(err);
   }
 });
 
-router.get('/classes/:id/members', requireAuth, requireRole('teacher', 'admin'), async (req, res) => {
+router.get('/classes/:id/members', requireAuth, requireRole('teacher', 'admin'), async (req, res, next) => {
   const classId = Number(req.params.id);
   try {
     const [clsRows] = await pool.query('SELECT * FROM classes WHERE id = ?', [classId]);
@@ -107,7 +107,7 @@ router.get('/classes/:id/members', requireAuth, requireRole('teacher', 'admin'),
     );
     res.json(members);
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    next(err);
   }
 });
 
@@ -115,7 +115,7 @@ router.delete(
   '/classes/:id/members/:studentId',
   requireAuth,
   requireRole('teacher', 'admin'),
-  async (req, res) => {
+  async (req, res, next) => {
     const classId = Number(req.params.id);
     const studentId = Number(req.params.studentId);
     try {
@@ -132,7 +132,7 @@ router.delete(
       ]);
       res.json({ removed: true });
     } catch (err) {
-      res.status(500).json({ error: err.message });
+      next(err);
     }
   }
 );
@@ -141,7 +141,7 @@ router.post(
   '/classes/:id/members/:studentId/reset',
   requireAuth,
   requireRole('teacher', 'admin'),
-  async (req, res) => {
+  async (req, res, next) => {
     const classId = Number(req.params.id);
     const studentId = Number(req.params.studentId);
     const conn = await pool.getConnection();
@@ -177,14 +177,14 @@ router.post(
       res.json({ reset: true, affectedLevels: levelIds.length });
     } catch (err) {
       await conn.rollback();
-      res.status(500).json({ error: err.message });
+      next(err);
     } finally {
       conn.release();
     }
   }
 );
 
-router.delete('/classes/:id', requireAuth, requireRole('teacher', 'admin'), async (req, res) => {
+router.delete('/classes/:id', requireAuth, requireRole('teacher', 'admin'), async (req, res, next) => {
   const { id } = req.params;
   const conn = await pool.getConnection();
   try {
@@ -210,13 +210,13 @@ router.delete('/classes/:id', requireAuth, requireRole('teacher', 'admin'), asyn
     res.json({ deleted: true });
   } catch (err) {
     await conn.rollback();
-    res.status(500).json({ error: err.message });
+    next(err);
   } finally {
     conn.release();
   }
 });
 
-router.get('/student/classes', requireAuth, requireRole('student'), async (req, res) => {
+router.get('/student/classes', requireAuth, requireRole('student'), async (req, res, next) => {
   try {
     const [rows] = await pool.query(
       `SELECT
@@ -234,11 +234,11 @@ router.get('/student/classes', requireAuth, requireRole('student'), async (req, 
     );
     res.json(rows);
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    next(err);
   }
 });
 
-router.post('/student/join-class', requireAuth, requireRole('student'), async (req, res) => {
+router.post('/student/join-class', requireAuth, requireRole('student'), async (req, res, next) => {
   const cleanCode = String(req.body.joinCode || '').trim().toUpperCase();
   if (!cleanCode) {
     return res.status(400).json({ message: 'Masukkan kode kelas terlebih dahulu.' });
@@ -257,29 +257,24 @@ router.post('/student/join-class', requireAuth, requireRole('student'), async (r
     }
     const cls = clsRows[0];
 
-    const [already] = await pool.query(
-      'SELECT id FROM class_members WHERE class_id = ? AND student_id = ?',
+    const [insRes] = await pool.query(
+      'INSERT IGNORE INTO class_members (class_id, student_id) VALUES (?, ?)',
       [cls.id, req.actor.id]
     );
-    if (already.length > 0) {
+    if (insRes.affectedRows === 0) {
       return res.json({
         alreadyJoined: true,
         message: `Kamu sudah tergabung di ${cls.name}.`,
         classItem: cls,
       });
     }
-
-    await pool.query('INSERT INTO class_members (class_id, student_id) VALUES (?, ?)', [
-      cls.id,
-      req.actor.id,
-    ]);
     res.status(201).json({
       alreadyJoined: false,
       message: `Berhasil bergabung ke ${cls.name} (Guru: ${cls.teacher_name}).`,
       classItem: cls,
     });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    next(err);
   }
 });
 

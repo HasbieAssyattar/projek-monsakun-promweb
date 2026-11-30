@@ -2,8 +2,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { signToken, verifyToken, hashPassword, verifyPassword } = require('./auth');
 const { parseEquation, evaluateStorySlots, annotateLevelLocks } = require('./routes/levels');
-const { validateAndNormalizeCards } = require('./routes/admin');
-const { rankLeaderboardEntries } = require('./routes/leaderboard');
+const { validateAndNormalizeCards, escapeCsvCell } = require('./routes/admin');
+const { rankLeaderboardEntries, calcQuestionPoints } = require('./routes/leaderboard');
 const { verifyTurnstileToken } = require('./routes/auth');
 
 test('JWT signToken and verifyToken accept valid token and reject tampering', () => {
@@ -122,4 +122,18 @@ test('verifyTurnstileToken rejects missing token immediately', async () => {
   const res = await verifyTurnstileToken('');
   assert.equal(res.ok, false);
   assert.ok(res.message);
+});
+
+test('escapeCsvCell neutralizes formula injection and escapes quotes/commas', () => {
+  assert.equal(escapeCsvCell('=CMD|test'), "'=CMD|test");
+  assert.equal(escapeCsvCell('+1+1'), "'+1+1");
+  assert.equal(escapeCsvCell('a, "b"'), '"a, ""b"""');
+  assert.equal(escapeCsvCell(null), '');
+});
+
+test('calcQuestionPoints awards 100 on 1st try and floors at 60', () => {
+  assert.equal(calcQuestionPoints(1), 100);
+  assert.equal(calcQuestionPoints(2), 90);
+  assert.equal(calcQuestionPoints(5), 60);
+  assert.equal(calcQuestionPoints(12), 60);
 });

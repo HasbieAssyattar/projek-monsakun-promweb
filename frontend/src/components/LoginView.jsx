@@ -27,7 +27,7 @@ export default function LoginView({ apiUrl, onAuthSuccess, externalError = '' })
   const { toasts, pushToast } = useToasts();
 
   useEffect(() => {
-    if (mode !== 'register') return undefined;
+    if (mode !== 'register' || !TURNSTILE_SITE_KEY) return undefined;
     let cancelled = false;
     let pollId = null;
 
@@ -261,7 +261,13 @@ export default function LoginView({ apiUrl, onAuthSuccess, externalError = '' })
                     />
                   </div>
                 </div>
-                <div className="turnstile-wrap" ref={turnstileRef} />
+                {TURNSTILE_SITE_KEY ? (
+                  <div className="turnstile-wrap" ref={turnstileRef} />
+                ) : (
+                  <div className="feedback-box wrong" style={{ margin: '12px 0 16px' }}>
+                    Verifikasi keamanan (Cloudflare Turnstile) belum dikonfigurasi oleh admin.
+                  </div>
+                )}
               </>
             )}
 

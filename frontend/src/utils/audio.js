@@ -11,7 +11,6 @@ const SFX_URLS = {
   wrong: '/audio/sfx/sfx_wrong.ogg',
   locked: '/audio/sfx/sfx_locked.ogg',
   level_complete: '/audio/sfx/sfx_level_complete.ogg',
-  badge_unlock: '/audio/sfx/sfx_badge_unlock.ogg',
 };
 
 const readBool = (key, fallback = true) => {

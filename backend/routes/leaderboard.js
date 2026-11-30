@@ -4,6 +4,11 @@ const { requireAuth } = require('../auth');
 
 const router = express.Router();
 
+function calcQuestionPoints(attempts) {
+  const att = Math.max(1, Number(attempts) || 1);
+  return Math.max(60, 100 - (att - 1) * 10);
+}
+
 function rankLeaderboardEntries(rows) {
   return [...rows]
     .sort(
@@ -16,7 +21,7 @@ function rankLeaderboardEntries(rows) {
     .map((entry, idx) => ({ ...entry, rank: idx + 1 }));
 }
 
-router.get('/', requireAuth, async (req, res) => {
+router.get('/', requireAuth, async (req, res, next) => {
   const actor = req.actor;
   const requestedScope = req.query.scope === 'class' ? 'class' : 'all';
   const rawClassId = Number(req.query.classId);
@@ -166,10 +171,7 @@ router.get('/', requireAuth, async (req, res) => {
     const rawEntries = studentRows.map((s) => {
       const doneRows = progressByUser[s.id] || [];
       const completedQuestions = doneRows.length;
-      const totalPoints = doneRows.reduce((sum, r) => {
-        const att = Math.max(1, Number(r.attempts) || 1);
-        return sum + Math.max(60, 100 - (att - 1) * 10);
-      }, 0);
+      const totalPoints = doneRows.reduce((sum, r) => sum + calcQuestionPoints(r.attempts), 0);
       const avgScorePerQuestion =
         completedQuestions > 0 ? Math.round(totalPoints / completedQuestions) : 0;
 
@@ -202,10 +204,11 @@ router.get('/', requireAuth, async (req, res) => {
       entries: rankLeaderboardEntries(rawEntries),
     });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    next(err);
   }
 });
 
+router.calcQuestionPoints = calcQuestionPoints;
 router.rankLeaderboardEntries = rankLeaderboardEntries;
 
 module.exports = router;

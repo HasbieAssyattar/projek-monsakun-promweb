@@ -2117,7 +2117,6 @@
   gap: 10px;
 }
 
-.class-filter-select,
 .form-select {
   appearance: none;
   -webkit-appearance: none;
@@ -2137,22 +2136,11 @@
   transition: border-color 150ms ease, background-color 150ms ease, box-shadow 150ms ease;
 }
 
-.class-filter-select {
-  border-radius: 999px;
-  min-width: 196px;
-  padding: 0 42px 0 18px;
-  border-color: #CBD5E1;
-  box-shadow: 0 2px 8px rgba(30, 41, 59, 0.05);
-  background-position: right 16px center;
-}
-
-.class-filter-select:hover,
 .form-select:hover {
   border-color: #93C5FD;
   background-color: #F8FAFC;
 }
 
-.class-filter-select:focus,
 .form-select:focus {
   outline: none;
   border-color: var(--brand-primary);

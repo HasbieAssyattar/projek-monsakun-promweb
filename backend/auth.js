@@ -101,7 +101,7 @@ async function requireAuth(req, res, next) {
     req.actor = rows[0];
     return next();
   } catch (err) {
-    return res.status(500).json({ error: err.message });
+    return next(err);
   }
 }
 

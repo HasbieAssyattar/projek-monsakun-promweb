@@ -314,6 +314,7 @@ export default function QuestionsTab({
     () => validateDraftCombination(newEquation, newCards),
     [newEquation, newCards]
   );
+  const eqParts = useMemo(() => parseEquationParts(newEquation), [newEquation]);
 
   const selectedExistingLevel = adminLevels.find((l) => String(l.id) === String(targetLevelId));
   const previewHeading = editingQuestion
@@ -460,15 +461,14 @@ export default function QuestionsTab({
                   aria-label="Angka pertama"
                   className="op-num-input num"
                   placeholder="8"
-                  value={parseEquationParts(newEquation).a}
+                  value={eqParts.a}
                   onChange={(e) => {
-                    const parts = parseEquationParts(newEquation);
-                    setNewEquation(buildEquationString(e.target.value, parts.op, parts.b));
+                    setNewEquation(buildEquationString(e.target.value, eqParts.op, eqParts.b));
                   }}
                 />
                 <div className="op-btn-group" role="group" aria-label="Pilih operator matematika">
                   {OP_BUTTONS.map((btn) => {
-                    const active = parseEquationParts(newEquation).op === btn.code;
+                    const active = eqParts.op === btn.code;
                     return (
                       <button
                         key={btn.code}
@@ -476,8 +476,7 @@ export default function QuestionsTab({
                         title={btn.label}
                         className={`op-picker-btn ${active ? 'active' : ''}`}
                         onClick={() => {
-                          const parts = parseEquationParts(newEquation);
-                          setNewEquation(buildEquationString(parts.a, btn.code, parts.b));
+                          setNewEquation(buildEquationString(eqParts.a, btn.code, eqParts.b));
                           setNewCards((prev) =>
                             prev.map((c) =>
                               c.card_role === 'CHANGE' ? { ...c, operation_type: btn.code } : c
@@ -496,10 +495,9 @@ export default function QuestionsTab({
                   aria-label="Angka kedua"
                   className="op-num-input num"
                   placeholder="5"
-                  value={parseEquationParts(newEquation).b}
+                  value={eqParts.b}
                   onChange={(e) => {
-                    const parts = parseEquationParts(newEquation);
-                    setNewEquation(buildEquationString(parts.a, parts.op, e.target.value));
+                    setNewEquation(buildEquationString(eqParts.a, eqParts.op, e.target.value));
                   }}
                 />
                 <span className="op-eq-equals">= ?</span>

@@ -14,7 +14,7 @@ const prefersReducedMotion = () =>
 
 function parseDisplayEquation(rawEq) {
   const str = String(rawEq || '').trim();
-  const m = str.match(/^(\d+)\s*([+\-x×*÷/])\s*(\d+)(?:\s*=\s*(\d+|\?))?$/i);
+  const m = str.match(/^(\d+)\s*([+\-−x×*÷/])\s*(\d+)(?:\s*=\s*(\d+|\?))?$/i);
   if (!m) return null;
   const a = Number(m[1]);
   const rawOp = m[2];
@@ -24,7 +24,7 @@ function parseDisplayEquation(rawEq) {
       ? '×'
       : rawOp === '/' || rawOp === '÷'
       ? '÷'
-      : rawOp === '-'
+      : rawOp === '-' || rawOp === '−'
       ? '−'
       : '+';
   let result = m[4] && m[4] !== '?' ? m[4] : null;

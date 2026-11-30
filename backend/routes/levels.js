@@ -190,7 +190,7 @@ function evaluateStorySlots([slot1, slot2, slot3], targetEquation) {
   };
 }
 
-router.get('/', requireAuth, async (req, res) => {
+router.get('/', requireAuth, async (req, res, next) => {
   const actor = req.actor;
   try {
     let levelsQuery = `
@@ -262,11 +262,11 @@ router.get('/', requireAuth, async (req, res) => {
 
     res.json(annotateLevelLocks(levels, actor.role));
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    next(err);
   }
 });
 
-router.get('/:id', requireAuth, async (req, res) => {
+router.get('/:id', requireAuth, async (req, res, next) => {
   const { id } = req.params;
   const actor = req.actor;
   try {
@@ -317,11 +317,11 @@ router.get('/:id', requireAuth, async (req, res) => {
 
     res.json({ level, questions });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    next(err);
   }
 });
 
-router.post('/:id/check', requireAuth, async (req, res) => {
+router.post('/:id/check', requireAuth, async (req, res, next) => {
   const { id } = req.params;
   const actor = req.actor;
   const { questionId, slotCardIds } = req.body;
@@ -387,7 +387,7 @@ router.post('/:id/check', requireAuth, async (req, res) => {
       await pool.query(
         `INSERT INTO user_question_progress (user_id, level_id, question_id, is_completed, attempts)
          VALUES (?, ?, ?, FALSE, 1)
-         ON DUPLICATE KEY UPDATE attempts = attempts + 1`,
+         ON DUPLICATE KEY UPDATE attempts = IF(is_completed = 1, attempts, attempts + 1)`,
         [actor.id, id, question.id]
       );
       await pool.query(
@@ -407,8 +407,8 @@ router.post('/:id/check', requireAuth, async (req, res) => {
       `INSERT INTO user_question_progress (user_id, level_id, question_id, is_completed, attempts, completed_at)
        VALUES (?, ?, ?, TRUE, 1, CURRENT_TIMESTAMP)
        ON DUPLICATE KEY UPDATE
+         attempts = IF(is_completed = 1, attempts, attempts + 1),
          is_completed = TRUE,
-         attempts = attempts + 1,
          completed_at = COALESCE(completed_at, CURRENT_TIMESTAMP)`,
       [actor.id, id, question.id]
     );
@@ -424,7 +424,7 @@ router.post('/:id/check', requireAuth, async (req, res) => {
       ...progressSummary,
     });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    next(err);
   }
 });
 

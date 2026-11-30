@@ -31,7 +31,7 @@ function authRateLimit(req, res, next) {
   return next();
 }
 
-router.post('/login', authRateLimit, async (req, res) => {
+router.post('/login', authRateLimit, async (req, res, next) => {
   const { username, password } = req.body;
   try {
     const [rows] = await pool.query(
@@ -60,7 +60,7 @@ router.post('/login', authRateLimit, async (req, res) => {
     const token = signToken(user);
     res.json({ token, user });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    next(err);
   }
 });
 
@@ -93,7 +93,7 @@ async function verifyTurnstileToken(token, remoteIp) {
   }
 }
 
-router.post('/register', authRateLimit, async (req, res) => {
+router.post('/register', authRateLimit, async (req, res, next) => {
   const cleanUsername = String(req.body.username || '').trim();
   const cleanPassword = String(req.body.password || '').trim();
 
@@ -131,7 +131,10 @@ router.post('/register', authRateLimit, async (req, res) => {
     const token = signToken(user);
     res.status(201).json({ token, user });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    if (err.code === 'ER_DUP_ENTRY') {
+      return res.status(409).json({ message: `Username "${cleanUsername}" sudah digunakan.` });
+    }
+    next(err);
   }
 });
 

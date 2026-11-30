@@ -1,6 +1,7 @@
 const express = require('express');
 const { pool, deleteLevelsByIds } = require('../db');
 const { hashPassword, requireAuth, requireRole } = require('../auth');
+const { calcQuestionPoints } = require('./leaderboard');
 
 const router = express.Router();
 const MAX_QUESTIONS_PER_LEVEL = 10;
@@ -235,10 +236,10 @@ async function buildAdminDashboardData(actor, classIdParam) {
     const completionRate =
       totalQuestions > 0 ? Math.round((completedQuestions / totalQuestions) * 100) : 0;
 
-    const totalPoints = completedRecords.reduce((sum, r) => {
-      const att = Math.max(1, Number(r.attempts) || 1);
-      return sum + Math.max(60, 100 - (att - 1) * 10);
-    }, 0);
+    const totalPoints = completedRecords.reduce(
+      (sum, r) => sum + calcQuestionPoints(r.attempts),
+      0
+    );
     const score = totalQuestions > 0 ? Math.round(totalPoints / totalQuestions) : 0;
     const avgScorePerQuestion =
       completedQuestions > 0 ? Math.round(totalPoints / completedQuestions) : 0;
@@ -403,16 +404,16 @@ async function buildAdminDashboardData(actor, classIdParam) {
 }
 
 // Dashboard & CSV
-router.get('/dashboard', requireAuth, requireRole('teacher', 'admin'), async (req, res) => {
+router.get('/dashboard', requireAuth, requireRole('teacher', 'admin'), async (req, res, next) => {
   try {
     const data = await buildAdminDashboardData(req.actor, req.query.classId);
     res.json(data);
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    next(err);
   }
 });
 
-router.get('/export-csv', requireAuth, requireRole('teacher', 'admin'), async (req, res) => {
+router.get('/export-csv', requireAuth, requireRole('teacher', 'admin'), async (req, res, next) => {
   try {
     const { students } = await buildAdminDashboardData(req.actor, req.query.classId);
     const header = [
@@ -455,12 +456,12 @@ router.get('/export-csv', requireAuth, requireRole('teacher', 'admin'), async (r
     res.setHeader('Content-Disposition', 'attachment; filename="nilai-monsakun.csv"');
     res.send(`\uFEFF${lines.join('\r\n')}`);
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    next(err);
   }
 });
 
 // Kelola Soal & Level
-router.get('/levels', requireAuth, requireRole('teacher', 'admin'), async (req, res) => {
+router.get('/levels', requireAuth, requireRole('teacher', 'admin'), async (req, res, next) => {
   try {
     const isTeacher = req.actor.role === 'teacher';
     const [[levelRows], [questionRows], [cardRows]] = await Promise.all([
@@ -500,11 +501,11 @@ router.get('/levels', requireAuth, requireRole('teacher', 'admin'), async (req, 
       }))
     );
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    next(err);
   }
 });
 
-router.post('/levels', requireAuth, requireRole('teacher', 'admin'), async (req, res) => {
+router.post('/levels', requireAuth, requireRole('teacher', 'admin'), async (req, res, next) => {
   const { title, instruction, target_equation, cards, class_id } = req.body;
   const cleanTitle = String(title || '').trim();
   const cleanInstruction = String(instruction || '').trim();
@@ -591,7 +592,7 @@ router.post('/levels', requireAuth, requireRole('teacher', 'admin'), async (req,
     });
   } catch (err) {
     await conn.rollback();
-    res.status(500).json({ error: err.message });
+    next(err);
   } finally {
     conn.release();
   }
@@ -601,7 +602,7 @@ router.post(
   '/levels/:id/questions',
   requireAuth,
   requireRole('teacher', 'admin'),
-  async (req, res) => {
+  async (req, res, next) => {
     const { id } = req.params;
     const { instruction, target_equation, cards } = req.body;
     const cleanInstruction = String(instruction || '').trim();
@@ -669,14 +670,14 @@ router.post(
       });
     } catch (err) {
       await conn.rollback();
-      res.status(500).json({ error: err.message });
+      next(err);
     } finally {
       conn.release();
     }
   }
 );
 
-router.put('/levels/:id', requireAuth, requireRole('teacher', 'admin'), async (req, res) => {
+router.put('/levels/:id', requireAuth, requireRole('teacher', 'admin'), async (req, res, next) => {
   const { id } = req.params;
   const cleanTitle = String(req.body.title || '').trim();
   if (!cleanTitle) {
@@ -693,11 +694,11 @@ router.put('/levels/:id', requireAuth, requireRole('teacher', 'admin'), async (r
     await pool.query('UPDATE levels SET title = ? WHERE id = ?', [cleanTitle, id]);
     res.json({ id: Number(id), title: cleanTitle });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    next(err);
   }
 });
 
-router.put('/questions/:id', requireAuth, requireRole('teacher', 'admin'), async (req, res) => {
+router.put('/questions/:id', requireAuth, requireRole('teacher', 'admin'), async (req, res, next) => {
   const { id } = req.params;
   const { instruction, target_equation, cards } = req.body;
   const cleanInstruction = String(instruction || '').trim();
@@ -768,13 +769,13 @@ router.put('/questions/:id', requireAuth, requireRole('teacher', 'admin'), async
     });
   } catch (err) {
     await conn.rollback();
-    res.status(500).json({ error: err.message });
+    next(err);
   } finally {
     conn.release();
   }
 });
 
-router.delete('/questions/:id', requireAuth, requireRole('teacher', 'admin'), async (req, res) => {
+router.delete('/questions/:id', requireAuth, requireRole('teacher', 'admin'), async (req, res, next) => {
   const { id } = req.params;
   const conn = await pool.getConnection();
   try {
@@ -799,13 +800,13 @@ router.delete('/questions/:id', requireAuth, requireRole('teacher', 'admin'), as
     res.json({ deleted: true });
   } catch (err) {
     await conn.rollback();
-    res.status(500).json({ error: err.message });
+    next(err);
   } finally {
     conn.release();
   }
 });
 
-router.delete('/levels/:id', requireAuth, requireRole('teacher', 'admin'), async (req, res) => {
+router.delete('/levels/:id', requireAuth, requireRole('teacher', 'admin'), async (req, res, next) => {
   const { id } = req.params;
   const conn = await pool.getConnection();
   try {
@@ -824,25 +825,25 @@ router.delete('/levels/:id', requireAuth, requireRole('teacher', 'admin'), async
     res.json({ deleted: true });
   } catch (err) {
     await conn.rollback();
-    res.status(500).json({ error: err.message });
+    next(err);
   } finally {
     conn.release();
   }
 });
 
 // Kelola User (khusus admin)
-router.get('/users', requireAuth, requireRole('admin'), async (req, res) => {
+router.get('/users', requireAuth, requireRole('admin'), async (req, res, next) => {
   try {
     const [rows] = await pool.query(
       'SELECT id, username, role, created_at FROM users ORDER BY id ASC'
     );
     res.json(rows);
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    next(err);
   }
 });
 
-router.post('/users', requireAuth, requireRole('admin'), async (req, res) => {
+router.post('/users', requireAuth, requireRole('admin'), async (req, res, next) => {
   const cleanUsername = String(req.body.username || '').trim();
   const cleanPassword = String(req.body.password || '').trim();
   const role = String(req.body.role || 'student').trim();
@@ -863,11 +864,11 @@ router.post('/users', requireAuth, requireRole('admin'), async (req, res) => {
     );
     res.status(201).json({ id: result.insertId, username: cleanUsername, role });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    next(err);
   }
 });
 
-router.delete('/users/:id', requireAuth, requireRole('admin'), async (req, res) => {
+router.delete('/users/:id', requireAuth, requireRole('admin'), async (req, res, next) => {
   const targetId = Number(req.params.id);
   if (targetId === req.actor.id) {
     return res.status(400).json({ message: 'Tidak bisa menghapus akun yang sedang login.' });
@@ -907,12 +908,13 @@ router.delete('/users/:id', requireAuth, requireRole('admin'), async (req, res) 
     res.json({ deleted: true });
   } catch (err) {
     await conn.rollback();
-    res.status(500).json({ error: err.message });
+    next(err);
   } finally {
     conn.release();
   }
 });
 
 router.validateAndNormalizeCards = validateAndNormalizeCards;
+router.escapeCsvCell = escapeCsvCell;
 
 module.exports = router;
