@@ -66,6 +66,8 @@ export default function GameWorkspace({
   const [cardCoords, setCardCoords] = useState({});
   const [tutorialOpen, setTutorialOpen] = useState(false);
   const [celebrationOpen, setCelebrationOpen] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const checkingRef = useRef(false);
 
   const [isPointerTracking, setIsPointerTracking] = useState(false);
   const [dragVisual, setDragVisual] = useState(null);
@@ -481,7 +483,9 @@ export default function GameWorkspace({
   const isStaff = user?.role === 'admin' || user?.role === 'teacher';
 
   const handleCheckAnswer = async () => {
-    if (!level || !currentQuestion) return;
+    if (!level || !currentQuestion || checkingRef.current) return;
+    checkingRef.current = true;
+    setChecking(true);
     const slotCardIds = slots.map((s) => (s ? s.id : null));
     try {
       const res = await fetch(`${apiUrl}/levels/${level.id}/check`, {
@@ -521,6 +525,9 @@ export default function GameWorkspace({
         isCorrect: false,
         feedback: 'Gagal terhubung ke server API. Coba periksa kembali beberapa saat lagi.',
       });
+    } finally {
+      checkingRef.current = false;
+      setChecking(false);
     }
   };
 
@@ -870,8 +877,13 @@ export default function GameWorkspace({
           </div>
 
           <div className="game-action-right">
-            <button type="button" className="btn-gold-3d" onClick={handleCheckAnswer}>
-              Periksa Susunan
+            <button
+              type="button"
+              className="btn-gold-3d"
+              onClick={handleCheckAnswer}
+              disabled={checking}
+            >
+              {checking ? 'Memeriksa...' : 'Periksa Susunan'}
             </button>
             {feedback?.isCorrect && currentQuestionIdx < levelQuestions.length - 1 && (
               <button
