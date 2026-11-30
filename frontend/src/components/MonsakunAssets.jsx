@@ -328,7 +328,7 @@ export function TutorialModal({ open, onClose }) {
               <span className="mk-step-num" style={{ background: '#0284C7' }}>1</span>
               <div>
                 <strong>Lihat Papan Hitungan Target</strong>
-                <p>Perhatikan angka pertama, tanda operasi (+ atau −), dan angka kedua pada papan soal.</p>
+                <p>Perhatikan angka pertama, tanda operasi (+, −, ×, atau ÷), dan angka kedua pada papan soal.</p>
               </div>
             </div>
             <div className="mk-tut-step">
