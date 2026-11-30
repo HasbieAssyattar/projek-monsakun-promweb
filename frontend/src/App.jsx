@@ -130,17 +130,30 @@ export default function App() {
   };
 
   const handleStartLevel = async (levelId) => {
-    const res = await fetch(`${API_URL}/levels/${levelId}`, {
-      headers: authHeaders(),
-    });
-    if (res.status === 401) {
-      clearSession('Sesi berakhir. Silakan login kembali.');
-      return;
+    try {
+      const res = await fetch(`${API_URL}/levels/${levelId}`, {
+        headers: authHeaders(),
+      });
+      if (res.status === 401) {
+        clearSession('Sesi berakhir. Silakan login kembali.');
+        return { ok: false, silent: true };
+      }
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        return {
+          ok: false,
+          message: data.message || data.error || 'Gagal memuat soal level. Coba lagi.',
+        };
+      }
+      setActiveGame({ level: data.level, questions: data.questions ?? [] });
+      setView('game');
+      return { ok: true };
+    } catch {
+      return {
+        ok: false,
+        message: 'Gagal terhubung ke server API. Periksa koneksi lalu coba lagi.',
+      };
     }
-    if (!res.ok) return;
-    const data = await res.json();
-    setActiveGame({ level: data.level, questions: data.questions ?? [] });
-    setView('game');
   };
 
   if (view === 'login' || !user) {

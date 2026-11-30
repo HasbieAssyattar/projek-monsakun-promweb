@@ -108,7 +108,7 @@ export default function StudentLevelsView({
     levels[0] ||
     null;
 
-  const handleSelectLevel = (lvl) => {
+  const handleSelectLevel = async (lvl) => {
     if (lvl.isLocked) {
       playSfx('locked');
       pushToast(
@@ -118,7 +118,10 @@ export default function StudentLevelsView({
       return;
     }
     playSfx('click');
-    onStartLevel(lvl.id);
+    const result = await onStartLevel(lvl.id);
+    if (result && !result.ok && !result.silent) {
+      pushToast(result.message || 'Gagal memuat soal level.', 'coral');
+    }
   };
 
   const bannerTotal = Number(bannerLevel?.totalQuestions) || 10;
@@ -225,7 +228,7 @@ export default function StudentLevelsView({
               <button
                 type="button"
                 className="btn-gold-3d btn-sm"
-                onClick={() => onStartLevel(bannerLevel.id)}
+                onClick={() => handleSelectLevel(bannerLevel)}
               >
                 {bannerDone > 0 && !bannerLevel.isCompleted
                   ? `Lanjutkan Level ${bannerLevel.level_number}`
