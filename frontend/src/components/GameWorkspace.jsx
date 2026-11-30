@@ -497,11 +497,17 @@ export default function GameWorkspace({
       setFeedback(data);
 
       if (data.isCorrect) {
+        const wasLevelCompleted =
+          levelQuestions.length > 0 && levelQuestions.every((q) => q.isCompleted);
+        const isLastQuestion = currentQuestionIdx === levelQuestions.length - 1;
+        const shouldCelebrate =
+          Boolean(data.levelCompleted) && (!wasLevelCompleted || isLastQuestion);
+
         setLevelQuestions((prev) =>
           prev.map((q, i) => (i === currentQuestionIdx ? { ...q, isCompleted: true } : q))
         );
         onQuestionCompleted();
-        if (data.levelCompleted) {
+        if (shouldCelebrate) {
           playSfx('level_complete');
           scheduleTimer(() => setCelebrationOpen(true), 320);
         } else {
