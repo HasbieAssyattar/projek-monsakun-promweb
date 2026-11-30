@@ -3946,6 +3946,9 @@
   .lb-podium-grid {
     grid-template-columns: 1fr;
   }
+  .lb-podium-card.tier-gold {
+    order: -1;
+  }
 }
 
 .adventure-card.is-locked {
