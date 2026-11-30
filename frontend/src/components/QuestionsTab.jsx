@@ -476,10 +476,14 @@ export default function QuestionsTab({
                         title={btn.label}
                         className={`op-picker-btn ${active ? 'active' : ''}`}
                         onClick={() => {
+                          const prevOp = eqParts.op;
                           setNewEquation(buildEquationString(eqParts.a, btn.code, eqParts.b));
                           setNewCards((prev) =>
                             prev.map((c) =>
-                              c.card_role === 'CHANGE' ? { ...c, operation_type: btn.code } : c
+                              c.card_role === 'CHANGE' &&
+                              (!c.operation_type || c.operation_type === prevOp)
+                                ? { ...c, operation_type: btn.code }
+                                : c
                             )
                           );
                         }}
