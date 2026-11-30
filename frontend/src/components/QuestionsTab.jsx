@@ -853,6 +853,7 @@ export default function QuestionsTab({
 
       <ConfirmDialog dialog={confirmDialog} onClose={() => setConfirmDialog(null)} />
       <RenameLevelDialog
+        key={renamingLevel ? `${renamingLevel.id}-${renamingLevel.title}` : 'closed'}
         level={renamingLevel}
         onClose={() => setRenamingLevel(null)}
         onSubmit={submitRenameLevel}
