@@ -1,8 +1,11 @@
+// Komponen papan peringkat siswa (dipakai di tab Peringkat Siswa dan StaffDashboard)
 import { useState, useEffect } from 'react';
 import { ClassSelect } from './MonsakunAssets';
 
+// Format angka poin memakai pemisah ribuan lokal Indonesia
 const formatPoints = (val) => Number(val || 0).toLocaleString('id-ID');
 
+// Ambil inisial 1-2 huruf dari username untuk avatar bulat di podium Top 3
 const getInitials = (name) => {
   const clean = String(name || '?').trim();
   const parts = clean.split(/[\s._-]+/).filter(Boolean);
@@ -10,6 +13,7 @@ const getInitials = (name) => {
   return clean.slice(0, 2).toUpperCase();
 };
 
+// Metadata gaya dan label untuk tiga peringkat teratas
 const PODIUM_META = {
   1: { tier: 'gold', label: 'JUARA 1 · EMAS' },
   2: { tier: 'silver', label: 'JUARA 2 · PERAK' },
@@ -23,6 +27,7 @@ export default function LeaderboardView({
   embedded = false,
   initialClassId = '',
 }) {
+  // Scope 'all' untuk semua siswa atau 'class' untuk peringkat per kelas tertentu
   const [scope, setScope] = useState(initialClassId ? 'class' : 'all');
   const [classId, setClassId] = useState(initialClassId ? String(initialClassId) : '');
   const [classes, setClasses] = useState([]);
@@ -30,6 +35,7 @@ export default function LeaderboardView({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
+  // Ambil ulang data peringkat dari GET /api/leaderboard setiap cakupan atau kelas berubah
   useEffect(() => {
     let cancelled = false;
     const params = new URLSearchParams({ scope });
@@ -68,10 +74,12 @@ export default function LeaderboardView({
 
   const activeClassObj = classes.find((c) => String(c.id) === String(classId)) || classes[0] || null;
   const top3 = entries.slice(0, 3);
+  // Susun [Juara 2, Juara 1, Juara 3] agar Juara 1 berdiri di tengah pada grid desktop
   const podiumOrder = [top3[1], top3[0], top3[2]].filter(Boolean);
 
   return (
     <div className="lb-wrap view-animate">
+      {/* Header judul dan kontrol filter Semua Siswa / Per Kelas */}
       <div className={`lb-head-row ${embedded ? 'is-embedded' : ''}`}>
         {!embedded && (
           <div>
@@ -139,6 +147,7 @@ export default function LeaderboardView({
         </div>
       ) : (
         <>
+          {/* Podium Top 3 dengan mahkota khusus peringkat 1 */}
           <section className="lb-podium-grid" aria-label="Tiga Besar Peringkat">
             {podiumOrder.map((entry) => {
               const meta = PODIUM_META[entry.rank] || PODIUM_META[3];
@@ -180,6 +189,7 @@ export default function LeaderboardView({
             })}
           </section>
 
+          {/* Tabel peringkat lengkap beserta penanda baris pengguna aktif */}
           <section className="card-box">
             <div className="table-header-row">
               <h3 className="section-title">Daftar Peringkat Lengkap</h3>

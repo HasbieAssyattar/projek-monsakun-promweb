@@ -1,10 +1,13 @@
+// Layar autentikasi (Masuk & Daftar Siswa) dengan maskot MONI reaktif dan proteksi Turnstile
 import { useState, useEffect, useRef } from 'react';
 import { SvgArt, MoniMascot, MonsakunLogo, UIIcons, useToasts, ToastRegion } from './MonsakunAssets';
 
+// Site key Cloudflare Turnstile (fallback ke dummy test key saat mode pengembangan lokal)
 const TURNSTILE_SITE_KEY =
   import.meta.env.VITE_TURNSTILE_SITE_KEY ||
   (import.meta.env.DEV ? '1x00000000000000000000AA' : '');
 
+// Preset akun demo cepat khusus mode development agar mudah menguji peran berbeda
 const DEMO_ACCOUNTS = {
   student: { username: 'siswa1', password: '123456', label: 'Siswa (siswa1)' },
   teacher: { username: 'guru1', password: 'guru123', label: 'Guru (guru1)' },
@@ -12,7 +15,8 @@ const DEMO_ACCOUNTS = {
 };
 
 export default function LoginView({ apiUrl, onAuthSuccess, externalError = '' }) {
-  const [mode, setMode] = useState('login'); // 'login' | 'register'
+  // State form login/registrasi serta status fokus password untuk ekspresi maskot
+  const [mode, setMode] = useState('login');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -26,6 +30,7 @@ export default function LoginView({ apiUrl, onAuthSuccess, externalError = '' })
   const turnstileWidgetIdRef = useRef(null);
   const { toasts, pushToast } = useToasts();
 
+  // Render widget Turnstile hanya saat tab Daftar Siswa aktif dan bersihkan saat berpindah tab
   useEffect(() => {
     if (mode !== 'register' || !TURNSTILE_SITE_KEY) return undefined;
     let cancelled = false;
@@ -44,6 +49,7 @@ export default function LoginView({ apiUrl, onAuthSuccess, externalError = '' })
       return true;
     };
 
+    // Tunggu skrip eksternal Turnstile selesai dimuat jika belum siap saat mount
     if (!mountWidget()) {
       pollId = setInterval(() => {
         if (mountWidget()) clearInterval(pollId);
@@ -61,6 +67,7 @@ export default function LoginView({ apiUrl, onAuthSuccess, externalError = '' })
     };
   }, [mode]);
 
+  // Reset seluruh input dan error saat berganti antara mode Masuk dan Daftar Siswa
   const switchMode = (nextMode) => {
     setMode(nextMode);
     setError('');
@@ -71,6 +78,7 @@ export default function LoginView({ apiUrl, onAuthSuccess, externalError = '' })
     setTurnstileToken('');
   };
 
+  // Isi otomatis kolom login dari tombol akun demo (hanya muncul di mode dev)
   const handleFillDemo = (roleKey) => {
     const preset = DEMO_ACCOUNTS[roleKey];
     if (!preset) return;
@@ -82,6 +90,7 @@ export default function LoginView({ apiUrl, onAuthSuccess, externalError = '' })
     pushToast(`Akun demo ${preset.label} siap digunakan`);
   };
 
+  // Validasi form lokal lalu kirim permintaan ke POST /login atau POST /register
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
@@ -124,6 +133,7 @@ export default function LoginView({ apiUrl, onAuthSuccess, externalError = '' })
 
   const displayError = error || externalError;
   const isRegister = mode === 'register';
+  // Pilih pose MONI sesuai konteks: error, fokus password (tutup mata), daftar, atau sambutan
   const loginMascotPose = displayError
     ? 'moni_13_confused'
     : passwordFocused
@@ -134,6 +144,7 @@ export default function LoginView({ apiUrl, onAuthSuccess, externalError = '' })
 
   return (
     <div className="auth-layout">
+      {/* Panel ilustrasi kiri untuk desktop */}
       <aside className="auth-hero">
         <SvgArt name="scene_login_bg" className="auth-hero-bg" />
         <div className="auth-hero-top">
@@ -154,6 +165,7 @@ export default function LoginView({ apiUrl, onAuthSuccess, externalError = '' })
         <div style={{ height: 12 }} />
       </aside>
 
+      {/* Panel form autentikasi di kanan (atau layar penuh pada perangkat mobile) */}
       <main className="auth-panel-wrap view-animate">
         <div className="auth-form-box">
           <div className="auth-mobile-header">
@@ -161,6 +173,7 @@ export default function LoginView({ apiUrl, onAuthSuccess, externalError = '' })
             <MoniMascot name={loginMascotPose} style={{ width: 112, height: 112 }} />
           </div>
 
+          {/* Tab pemilih mode Masuk dan Daftar Siswa */}
           <div className="seg-tabs" data-idx={isRegister ? '1' : '0'} role="tablist" aria-label="Mode autentikasi">
             <div className="seg-pill" />
             <button
@@ -240,6 +253,7 @@ export default function LoginView({ apiUrl, onAuthSuccess, externalError = '' })
               </div>
             </div>
 
+            {/* Kolom konfirmasi password dan Turnstile hanya tampil saat mendaftar */}
             {isRegister && (
               <>
                 <div className="mk-field-group">
@@ -291,6 +305,7 @@ export default function LoginView({ apiUrl, onAuthSuccess, externalError = '' })
             </button>
           </form>
 
+          {/* Tombol isi akun demo otomatis khusus environment dev */}
           {!isRegister && import.meta.env.DEV && (
             <>
               <div className="demo-divider">Isi Akun Demo</div>

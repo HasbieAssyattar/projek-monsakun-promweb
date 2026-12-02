@@ -1,3 +1,4 @@
+// Beranda Siswa: peta level utama, level kelas, gabung kode kelas, lencana, dan tab peringkat
 import { useState } from 'react';
 import LeaderboardView from './LeaderboardView';
 import { playSfx } from '../utils/audio';
@@ -24,7 +25,8 @@ export default function StudentLevelsView({
   onOpenStaffPanel,
   onLogout,
 }) {
-  const [activeNav, setActiveNav] = useState('home'); // 'home' | 'leaderboard'
+  // Navigasi aktif antara 'home' (peta level) dan 'leaderboard' (papan peringkat)
+  const [activeNav, setActiveNav] = useState('home');
   const [joinCodeInput, setJoinCodeInput] = useState('');
   const [tutorialOpen, setTutorialOpen] = useState(false);
   const { toasts, pushToast } = useToasts();
@@ -32,6 +34,7 @@ export default function StudentLevelsView({
   const isStaff = user?.role === 'admin' || user?.role === 'teacher';
   const roleLabel = user?.role === 'admin' ? 'Admin' : user?.role === 'teacher' ? 'Guru' : 'Siswa';
 
+  // Kirim kode kelas ke POST /api/student/join-class lalu segarkan daftar level
   const handleJoinClass = async (e) => {
     e.preventDefault();
     if (!joinCodeInput.trim()) return;
@@ -51,6 +54,7 @@ export default function StudentLevelsView({
     }
   };
 
+  // Pisahkan Soal Utama (class_id null) dari Soal Kelas yang dikelompokkan per nama kelas
   const mainLevels = levels.filter((lvl) => !lvl.class_id);
   const classLevels = levels.filter((lvl) => Boolean(lvl.class_id));
   const classGroups = classLevels.reduce((acc, lvl) => {
@@ -60,7 +64,7 @@ export default function StudentLevelsView({
     return acc;
   }, {});
 
-  // Aggregate real stats from levels API
+  // Hitung statistik progres keseluruhan untuk 3 kartu statistik di beranda
   const totalQuestionsAll = levels.reduce((sum, l) => sum + (Number(l.totalQuestions) || 0), 0);
   const completedQuestionsAll = levels.reduce(
     (sum, l) => sum + (Number(l.completedQuestions) || 0),
@@ -69,7 +73,7 @@ export default function StudentLevelsView({
   const completedLevelsAll = levels.filter((l) => Boolean(l.isCompleted)).length;
   const completedMainLevels = mainLevels.filter((l) => Boolean(l.isCompleted)).length;
 
-  // Dynamic Unlockable Badges from real progress
+  // Tentukan status buka/kunci lencana secara otomatis dari progres nyata siswa
   const badges = [
     { id: 'b1', name: 'Langkah Awal', icon: 'star', unlocked: completedQuestionsAll >= 1 },
     {
@@ -100,7 +104,7 @@ export default function StudentLevelsView({
   ];
   const unlockedCount = badges.filter((b) => b.unlocked).length;
 
-  // Active quest banner level
+  // Pilih level aktif pertama yang belum tuntas dan tidak terkunci untuk banner quest atas
   const bannerLevel =
     mainLevels.find((l) => !l.isCompleted && !l.isLocked) ||
     classLevels.find((l) => !l.isCompleted && !l.isLocked) ||
@@ -108,6 +112,7 @@ export default function StudentLevelsView({
     levels[0] ||
     null;
 
+  // Tangani klik level: blokir dengan SFX terkunci jika masih terkunci, atau muat GameWorkspace
   const handleSelectLevel = async (lvl) => {
     if (lvl.isLocked) {
       playSfx('locked');
@@ -133,6 +138,7 @@ export default function StudentLevelsView({
 
   return (
     <div className="student-shell">
+      {/* Sidebar kiri tetap (desktop) berisi profil MONI, menu navigasi, suara, dan keluar */}
       <aside className="student-sidebar">
         <div className="student-sidebar-cap">
           <MonsakunLogo variant="inverse" size="sm" />
@@ -201,6 +207,7 @@ export default function StudentLevelsView({
         </div>
       </aside>
 
+      {/* Konten utama beranda atau papan peringkat */}
       <main className="student-main view-animate">
         {activeNav === 'leaderboard' ? (
           <LeaderboardView apiUrl={apiUrl} authHeaders={authHeaders} />
@@ -209,6 +216,7 @@ export default function StudentLevelsView({
         <h1 className="page-greet-title">Halo, {user?.username}!</h1>
         <p className="page-greet-sub">Siap menyusun soal cerita hari ini?</p>
 
+        {/* Banner quest aktif dengan progres per segmen dan maskot MONI */}
         {bannerLevel && (
           <section className="hero-quest-banner">
             <div className="quest-banner-content">
@@ -244,6 +252,7 @@ export default function StudentLevelsView({
           </section>
         )}
 
+        {/* Tiga kartu ringkasan progres belajar siswa */}
         <section className="bookr-stats-grid" aria-label="Ringkasan Belajar">
           <div className="bookr-stat-card coral">
             <span className="bookr-stat-label">Soal Tuntas</span>
@@ -268,6 +277,7 @@ export default function StudentLevelsView({
           </div>
         </section>
 
+        {/* Bar gabung kelas lewat kode 6 digit khusus role student */}
         {user?.role === 'student' && (
           <section className="join-class-bar" aria-label="Gabung Kelas">
             <form className="join-class-form-inline" onSubmit={handleJoinClass}>
@@ -309,6 +319,7 @@ export default function StudentLevelsView({
           </section>
         )}
 
+        {/* Daftar kartu Soal Utama (terkunci berurutan per level) */}
         {mainLevels.length > 0 && (
           <>
             <div className="sec-head">
@@ -390,6 +401,7 @@ export default function StudentLevelsView({
           </>
         )}
 
+        {/* Daftar Soal Kelas yang dikelompokkan berdasarkan kelas yang diikuti */}
         {Object.entries(classGroups).map(([className, groupLevels]) => (
           <div key={className}>
             <div className="sec-head">
@@ -468,6 +480,7 @@ export default function StudentLevelsView({
           </div>
         )}
 
+        {/* Rak lencana pencapaian siswa */}
         <div className="sec-head">
           <h2 className="sec-title">Koleksi Lencana</h2>
           <span className="sec-meta num">
@@ -488,6 +501,7 @@ export default function StudentLevelsView({
         )}
       </main>
 
+      {/* Navigasi bawah khusus tampilan mobile (menggantikan sidebar) */}
       <nav className="mobile-bottom-nav" aria-label="Navigasi Bawah">
         <button
           type="button"

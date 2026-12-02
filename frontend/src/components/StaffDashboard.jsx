@@ -1,3 +1,4 @@
+// Panel Guru & Admin: ringkasan progres, manajemen kelas, editor soal, analitik nilai, peringkat, dan kelola user
 import { useState, useEffect, useCallback } from 'react';
 import ClassesTab from './ClassesTab';
 import QuestionsTab from './QuestionsTab';
@@ -11,6 +12,7 @@ import {
   ToastRegion,
 } from './MonsakunAssets';
 
+// Pemetaan jenis kesalahan Triplet ke variasi warna badge/bar grafik
 const ERROR_BAR_TONES = {
   OPERATION: 'danger',
   SYNTAX: 'warning',
@@ -19,6 +21,7 @@ const ERROR_BAR_TONES = {
   NUMBER_VALUE: 'sky',
 };
 
+// Format tanggal ISO dari database menjadi tampilan lokal Indonesia
 const formatDateID = (iso) => {
   if (!iso) return '—';
   const d = new Date(iso);
@@ -36,7 +39,8 @@ export default function StaffDashboard({
 }) {
   const isAdmin = user?.role === 'admin';
 
-  const [tab, setTab] = useState('overview'); // 'overview' | 'classes' | 'questions' | 'analytics' | 'users'
+  // Tab aktif: 'overview' | 'classes' | 'questions' | 'analytics' | 'leaderboard' | 'users'
+  const [tab, setTab] = useState('overview');
   const [adminData, setAdminData] = useState(null);
   const [adminLevels, setAdminLevels] = useState([]);
   const [adminClasses, setAdminClasses] = useState([]);
@@ -46,6 +50,7 @@ export default function StaffDashboard({
   const [error, setError] = useState('');
   const [studentFilter, setStudentFilter] = useState('ALL');
 
+  // State form tambah user khusus role admin
   const [newUserUsername, setNewUserUsername] = useState('');
   const [newUserPassword, setNewUserPassword] = useState('');
   const [newUserRole, setNewUserRole] = useState('student');
@@ -53,6 +58,7 @@ export default function StaffDashboard({
   const [confirmDialog, setConfirmDialog] = useState(null);
   const { toasts, pushToast } = useToasts();
 
+  // Muat dashboard, level, kelas, dan daftar user (khusus admin) secara paralel
   const loadDashboardData = useCallback(
     async (classId) => {
       const headers = authHeaders();
@@ -84,6 +90,7 @@ export default function StaffDashboard({
     [apiUrl, isAdmin, authHeaders]
   );
 
+  // Segarkan seluruh data dashboard setelah aksi CRUD dari tab anak atau tombol Muat Ulang
   const fetchAll = useCallback(
     async (classIdOverride = undefined) => {
       const activeClassId = classIdOverride !== undefined ? classIdOverride : selectedClassId;
@@ -108,6 +115,7 @@ export default function StaffDashboard({
     [selectedClassId, loadDashboardData, onUnauthorized]
   );
 
+  // Muat ulang data setiap filter kelas di header berubah
   useEffect(() => {
     let cancelled = false;
     loadDashboardData(selectedClassId)
@@ -130,6 +138,7 @@ export default function StaffDashboard({
     };
   }, [selectedClassId, loadDashboardData, onUnauthorized]);
 
+  // Unduh rekap nilai siswa berformat CSV sesuai filter kelas aktif
   const handleDownloadCsv = async () => {
     try {
       const query = selectedClassId ? `?classId=${encodeURIComponent(selectedClassId)}` : '';
@@ -155,6 +164,7 @@ export default function StaffDashboard({
     }
   };
 
+  // Tambah akun baru (student/teacher/admin) lewat POST /api/admin/users
   const handleCreateUser = async (e) => {
     e.preventDefault();
     setUserNotice(null);
@@ -183,6 +193,7 @@ export default function StaffDashboard({
     }
   };
 
+  // Minta konfirmasi modal sebelum menghapus user permanen dari sistem
   const handleDeleteUser = (u) => {
     setConfirmDialog({
       title: `Hapus Akun "${u.username}"?`,
@@ -231,6 +242,7 @@ export default function StaffDashboard({
       : allStudents.filter((s) => s.status === studentFilter);
   const levelStats = adminData?.levelStats ?? [];
 
+  // Pilih warna badge status ketuntasan siswa
   const statusBadgeClass = (status) => {
     if (status === 'Tuntas') return 'badge success';
     if (status === 'Perlu Pendampingan') return 'badge danger';
@@ -240,6 +252,7 @@ export default function StaffDashboard({
 
   return (
     <div className="admin-shell">
+      {/* Sidebar navigasi panel Guru dan Admin */}
       <aside className="admin-sidebar">
         <div className="sidebar-brand">
           <MonsakunLogo
@@ -318,7 +331,9 @@ export default function StaffDashboard({
         </div>
       </aside>
 
+      {/* Area konten utama sesuai tab aktif */}
       <main className="admin-main view-animate">
+        {/* Top bar judul tab, filter kelas, tombol Export CSV, dan Muat Ulang */}
         <header className="top-bar">
           <div>
             <h2>
@@ -388,6 +403,7 @@ export default function StaffDashboard({
           </div>
         )}
 
+        {/* Tab Ringkasan: 4 KPI utama, progres per level, dan tabel filter siswa */}
         {tab === 'overview' && (
           <>
             <div className="kpi-grid">
@@ -526,6 +542,7 @@ export default function StaffDashboard({
           </>
         )}
 
+        {/* Tab Manajemen Kelas */}
         {tab === 'classes' && (
           <ClassesTab
             apiUrl={apiUrl}
@@ -539,6 +556,7 @@ export default function StaffDashboard({
           />
         )}
 
+        {/* Tab Editor Soal Cerita */}
         {tab === 'questions' && (
           <QuestionsTab
             apiUrl={apiUrl}
@@ -551,6 +569,7 @@ export default function StaffDashboard({
           />
         )}
 
+        {/* Tab Papan Peringkat versi embedded */}
         {tab === 'leaderboard' && (
           <LeaderboardView
             apiUrl={apiUrl}
@@ -561,6 +580,7 @@ export default function StaffDashboard({
           />
         )}
 
+        {/* Tab Analitik & Rekap Nilai: KPI skor, distribusi status, 5 pola kesalahan, dan tabel nilai */}
         {tab === 'analytics' && (
           <>
             <div className="kpi-grid kpi-grid-3">
@@ -732,6 +752,7 @@ export default function StaffDashboard({
           </>
         )}
 
+        {/* Tab Kelola User khusus role admin */}
         {tab === 'users' && isAdmin && (
           <>
             <div className="card-box">

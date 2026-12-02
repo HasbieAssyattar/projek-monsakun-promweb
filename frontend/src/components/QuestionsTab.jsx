@@ -1,12 +1,15 @@
+// Tab Kelola Soal di StaffDashboard: editor soal cerita step-by-step, pratinjau siswa, dan daftar level
 import { useState, useMemo } from 'react';
 import { UIIcons, ConfirmDialog, RenameLevelDialog } from './MonsakunAssets';
 
+// Template 3 kartu awal minimum (Keadaan Awal, Kejadian, Pertanyaan) untuk soal baru
 const createDefaultQuestionCards = () => [
   { sentence_text: '', card_role: 'INITIAL', object_name: '', quantity: '', operation_type: '' },
   { sentence_text: '', card_role: 'CHANGE', object_name: '', quantity: '', operation_type: 'ADD' },
   { sentence_text: '', card_role: 'QUESTION', object_name: '', quantity: '', operation_type: '' },
 ];
 
+// Pilihan 4 operator matematika yang ditampilkan di picker editor
 const OP_BUTTONS = [
   { code: 'ADD', symbol: '+', label: 'Tambah' },
   { code: 'SUB', symbol: '−', label: 'Kurang' },
@@ -14,6 +17,7 @@ const OP_BUTTONS = [
   { code: 'DIV', symbol: '÷', label: 'Bagi' },
 ];
 
+// Pecah string persamaan (mis. "8 + 5 = 13") menjadi angka pertama, kode operasi, dan angka kedua
 function parseEquationParts(equationStr) {
   const m = String(equationStr || '').match(/(\d+)\s*([+\-−x×*÷/])\s*(\d+)/i);
   if (!m) return { a: '', op: 'ADD', b: '' };
@@ -29,6 +33,7 @@ function parseEquationParts(equationStr) {
   return { a: m[1], op, b: m[3] };
 }
 
+// Susun kembali string persamaan otomatis saat angka atau operator diubah dari builder visual
 function buildEquationString(a, op, b) {
   const symMap = { ADD: '+', SUB: '-', MUL: '×', DIV: '÷' };
   const sym = symMap[op] || '+';
@@ -45,7 +50,7 @@ function buildEquationString(a, op, b) {
   return `${n1} ${sym} ${n2} = ${res}`;
 }
 
-// Client-side Triplet validator synced 1:1 with backend evaluateStorySlots
+// Validator kombinatorial sisi klien yang disamakan dengan aturan evaluateStorySlots backend
 function validateDraftCombination(equationStr, cards) {
   const eqMatch = String(equationStr || '').match(/(\d+)\s*([+\-−x×*÷/])\s*(\d+)/i);
   const hasEquation = Boolean(eqMatch);
@@ -71,6 +76,7 @@ function validateDraftCombination(equationStr, cards) {
   const validTriples = [];
   const usedIndices = new Set();
 
+  // Uji semua kombinasi 3 kartu berbeda untuk menghitung jumlah kunci jawaban valid
   if (hasEquation) {
     for (let i = 0; i < cards.length; i += 1) {
       for (let j = 0; j < cards.length; j += 1) {
@@ -106,6 +112,7 @@ function validateDraftCombination(equationStr, cards) {
     }
   }
 
+  // Kartu yang tidak termasuk kombinasi valid dianggap sebagai kartu pengecoh
   const distractors = cards.filter((c, idx) => c.sentence_text.trim() && !usedIndices.has(idx));
   return {
     hasEquation,
@@ -144,6 +151,7 @@ export default function QuestionsTab({
   const [confirmDialog, setConfirmDialog] = useState(null);
   const [renamingLevel, setRenamingLevel] = useState(null);
 
+  // Pastikan guru selalu memilih kelas miliknya saat membuat level baru
   const effectiveClassId =
     newLevelClassId || (!isAdmin && adminClasses.length > 0 ? String(adminClasses[0].id) : '');
 
@@ -152,6 +160,7 @@ export default function QuestionsTab({
     if (pushToast) pushToast(text, tone);
   };
 
+  // Perbarui kolom kartu tertentu dan atur operation_type otomatis bila peran bukan CHANGE
   const handleCardFieldChange = (index, field, value) => {
     setNewCards((prev) =>
       prev.map((card, i) => {
@@ -165,6 +174,7 @@ export default function QuestionsTab({
     );
   };
 
+  // Muat data soal terpilih ke editor lalu gulir ke atas halaman panel
   const handleStartEditQuestion = (lvl, q) => {
     setEditingQuestion({
       id: q.id,
@@ -190,6 +200,7 @@ export default function QuestionsTab({
     if (pane) pane.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  // Bersihkan editor dan kembalikan ke mode tambah soal baru
   const handleCancelEditQuestion = () => {
     setEditingQuestion(null);
     setNewTitle('');
@@ -201,6 +212,7 @@ export default function QuestionsTab({
     setQuestionNotice(null);
   };
 
+  // Simpan level baru, tambah soal ke level ada, atau perbarui soal yang sedang diedit
   const handleSaveQuestion = async (e) => {
     e.preventDefault();
     setQuestionSaving(true);
@@ -251,6 +263,7 @@ export default function QuestionsTab({
     }
   };
 
+  // Kirim pembaruan judul level dari RenameLevelDialog ke PUT /api/admin/levels/:id
   const submitRenameLevel = async (lvl, nextTitle) => {
     if (!nextTitle || nextTitle === lvl.title) return;
     try {
@@ -268,6 +281,7 @@ export default function QuestionsTab({
     }
   };
 
+  // Konfirmasi lalu hapus satu soal dari level
   const handleDeleteQuestion = (q) => {
     setConfirmDialog({
       title: `Hapus Soal ${q.question_number}?`,
@@ -289,6 +303,7 @@ export default function QuestionsTab({
     });
   };
 
+  // Konfirmasi lalu hapus level beserta seluruh soal dan kartunya
   const handleDeleteLevel = (lvl) => {
     setConfirmDialog({
       title: `Hapus Level ${lvl.level_number}: "${lvl.title}"?`,
@@ -310,6 +325,7 @@ export default function QuestionsTab({
     });
   };
 
+  // Hitung hasil validasi kombinasi dan bagian persamaan secara reaktif saat input berubah
   const validation = useMemo(
     () => validateDraftCombination(newEquation, newCards),
     [newEquation, newCards]
@@ -325,6 +341,7 @@ export default function QuestionsTab({
     ? `LEVEL ${selectedExistingLevel.level_number} · ${selectedExistingLevel.title}`
     : 'PRATINJAU SOAL';
 
+  // Ambil kalimat contoh tiap peran untuk pratinjau tampilan siswa di kolom kanan
   const previewS1 =
     validation.sampleTriple?.[0]?.sentence_text ||
     newCards.find((c) => c.card_role === 'INITIAL' && c.sentence_text.trim())?.sentence_text ||
@@ -344,7 +361,7 @@ export default function QuestionsTab({
   return (
     <>
       <form className="editor-split-grid" onSubmit={handleSaveQuestion}>
-        {/* Left Column: Intuitive Teacher Form */}
+        {/* Kolom kiri: form input tujuan level, target hitungan, dan daftar kartu */}
         <div className="card-box" style={{ marginBottom: 0 }}>
           <div className="table-header-row">
             <h3 className="section-title">
@@ -669,7 +686,7 @@ export default function QuestionsTab({
           )}
         </div>
 
-        {/* Right Column: Live Student Preview & Automatic Combinatorial Validation */}
+        {/* Kolom kanan: pratinjau tampilan siswa dan indikator validasi otomatis */}
         <div>
           <div className="card-box">
             <h3 className="section-title">Pratinjau Tampilan Siswa</h3>
@@ -767,7 +784,7 @@ export default function QuestionsTab({
         </div>
       </form>
 
-      {/* Existing Levels & Questions Accordion */}
+      {/* Daftar level dan soal yang sudah tersimpan beserta kontrol ubah nama/edit/hapus */}
       <div className="card-box">
         <h3 className="section-title">
           {isAdmin

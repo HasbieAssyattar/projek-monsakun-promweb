@@ -1,3 +1,4 @@
+// Root router dan pengelola sesi aplikasi MONSAKUN
 import { useState, useEffect, useCallback } from 'react';
 import './App.css';
 import LoginView from './components/LoginView';
@@ -5,9 +6,12 @@ import StudentLevelsView from './components/StudentLevelsView';
 import GameWorkspace from './components/GameWorkspace';
 import StaffDashboard from './components/StaffDashboard';
 
+// Base URL API dari .env frontend tanpa slash di akhir
 const API_URL = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
+// Cek apakah role termasuk staff (guru atau admin) untuk akses dashboard manajemen
 const isStaffRole = (role) => role === 'admin' || role === 'teacher';
 
+// Ambil token JWT tersimpan di localStorage agar sesi bertahan saat refresh
 const readSavedToken = () => {
   try {
     return localStorage.getItem('monsakun_token') || '';
@@ -16,6 +20,7 @@ const readSavedToken = () => {
   }
 };
 
+// Ambil data user tersimpan hanya jika token masih ada
 const readSavedUser = () => {
   try {
     const token = localStorage.getItem('monsakun_token');
@@ -29,6 +34,7 @@ const readSavedUser = () => {
 export default function App() {
   const [token, setToken] = useState(readSavedToken);
   const [user, setUser] = useState(readSavedUser);
+  // Tentukan layar awal berdasarkan sesi tersimpan dan peran pengguna
   const [view, setView] = useState(() => {
     const saved = readSavedUser();
     if (!saved) return 'login';
@@ -38,8 +44,10 @@ export default function App() {
 
   const [levels, setLevels] = useState([]);
   const [studentClasses, setStudentClasses] = useState([]);
-  const [activeGame, setActiveGame] = useState(null); // { level, questions }
+  // Simpan level dan daftar soal aktif saat masuk ke layar permainan
+  const [activeGame, setActiveGame] = useState(null);
 
+  // Bangun header Authorization Bearer untuk setiap request API terproteksi
   const authHeaders = useCallback(
     (extra = {}, tokenOverride = null) => {
       const activeToken = tokenOverride ?? token;
@@ -51,6 +59,7 @@ export default function App() {
     [token]
   );
 
+  // Hapus sesi saat logout atau token kadaluarsa (401) lalu kembalikan ke layar login
   const clearSession = useCallback((message = '') => {
     localStorage.removeItem('monsakun_token');
     localStorage.removeItem('monsakun_user');
@@ -61,6 +70,7 @@ export default function App() {
     setView('login');
   }, []);
 
+  // Ambil daftar level dan daftar kelas siswa secara paralel dari backend
   const loadStudentData = useCallback(
     async (roleOverride = null, tokenOverride = null) => {
       const activeRole = roleOverride ?? user?.role;
@@ -82,6 +92,7 @@ export default function App() {
     [user?.role, authHeaders]
   );
 
+  // Muat ulang level dan kelas siswa ke state React dengan proteksi sesi 401
   const fetchLevels = useCallback(
     async (roleOverride = null, tokenOverride = null) => {
       const result = await loadStudentData(roleOverride, tokenOverride);
@@ -95,6 +106,7 @@ export default function App() {
     [loadStudentData, clearSession]
   );
 
+  // Sinkronkan data siswa otomatis saat reload halaman dengan token student yang sudah tersimpan
   useEffect(() => {
     if (!user?.id || !token || isStaffRole(user.role)) return;
     let cancelled = false;
@@ -114,6 +126,7 @@ export default function App() {
     };
   }, [user?.id, user?.role, token, loadStudentData, clearSession]);
 
+  // Simpan token baru setelah login/registrasi berhasil dan arahkan ke panel sesuai role
   const handleAuthSuccess = async (nextToken, nextUser) => {
     setSessionError('');
     setToken(nextToken);
@@ -129,6 +142,7 @@ export default function App() {
     }
   };
 
+  // Ambil detail soal level sebelum membuka GameWorkspace dan kembalikan status error untuk toast
   const handleStartLevel = async (levelId) => {
     try {
       const res = await fetch(`${API_URL}/levels/${levelId}`, {
@@ -156,6 +170,7 @@ export default function App() {
     }
   };
 
+  // Render halaman sesuai view aktif: login, panel staff, arena main, atau beranda level siswa
   if (view === 'login' || !user) {
     return (
       <LoginView

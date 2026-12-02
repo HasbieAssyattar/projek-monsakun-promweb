@@ -1,8 +1,10 @@
 import { useState, useEffect } from 'react';
 
+// Kunci penyimpanan preferensi suara di localStorage dan event sinkronisasi antar komponen
 const SFX_KEY = 'monsakun_sfx';
 const AUDIO_EVENT = 'monsakun-audio-change';
 
+// Daftar file efek suara yang tersedia di public/audio/sfx
 const SFX_URLS = {
   card_drop: '/audio/sfx/sfx_card_drop.ogg',
   click: '/audio/sfx/sfx_click.ogg',
@@ -13,6 +15,7 @@ const SFX_URLS = {
   level_complete: '/audio/sfx/sfx_level_complete.ogg',
 };
 
+// Baca flag boolean dari localStorage dengan aman agar tidak error saat mode private browser
 const readBool = (key, fallback = true) => {
   try {
     const val = localStorage.getItem(key);
@@ -24,6 +27,7 @@ const readBool = (key, fallback = true) => {
 
 let sfxEnabled = readBool(SFX_KEY, true);
 
+// Putar efek suara sekali pakai (dipanggil saat klik level, drop kartu, atau cek jawaban)
 export function playSfx(name) {
   if (!sfxEnabled || typeof Audio === 'undefined') return;
   const url = SFX_URLS[name];
@@ -33,16 +37,17 @@ export function playSfx(name) {
     a.volume = 0.45;
     a.play().catch(() => {});
   } catch {
-    // Ignore audio errors
+    // Abaikan kegagalan autoplay browser agar alur game tetap lancar
   }
 }
 
+// Ubah status aktif/nonaktif SFX lalu kabari komponen AudioControls yang terpasang
 export function toggleSfx() {
   sfxEnabled = !sfxEnabled;
   try {
     localStorage.setItem(SFX_KEY, sfxEnabled ? '1' : '0');
   } catch {
-    // Ignore storage error
+    // Abaikan jika penyimpanan lokal diblokir
   }
   if (sfxEnabled) playSfx('click');
   if (typeof window !== 'undefined') {
@@ -50,6 +55,7 @@ export function toggleSfx() {
   }
 }
 
+// Hook React untuk menjaga state tombol suara di sidebar dan topbar tetap sinkron
 export function useAudioPrefs() {
   const [enabled, setEnabled] = useState(sfxEnabled);
 

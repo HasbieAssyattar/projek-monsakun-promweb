@@ -1,3 +1,4 @@
+// Tab Manajemen Kelas di StaffDashboard (buat kelas, salin kode gabung, dan kelola anggota)
 import { useState } from 'react';
 import { UIIcons, ConfirmDialog } from './MonsakunAssets';
 
@@ -15,14 +16,17 @@ export default function ClassesTab({
   const [classNotice, setClassNotice] = useState(null);
   const [copiedCode, setCopiedCode] = useState('');
   const [expandedClassId, setExpandedClassId] = useState(null);
+  // Simpan daftar anggota per classId agar tidak perlu fetch ulang jika tidak dibuka
   const [classMembersMap, setClassMembersMap] = useState({});
   const [confirmDialog, setConfirmDialog] = useState(null);
 
+  // Tampilkan umpan balik di bawah form sekaligus munculkan toast notifikasi
   const notify = (text, tone = 'success') => {
     setClassNotice({ type: tone === 'coral' ? 'wrong' : 'correct', text });
     if (pushToast) pushToast(text, tone);
   };
 
+  // Muat daftar siswa anggota kelas dari GET /api/classes/:id/members
   const fetchClassMembers = async (classId) => {
     try {
       const res = await fetch(`${apiUrl}/classes/${classId}/members`, {
@@ -32,10 +36,11 @@ export default function ClassesTab({
       const data = await res.json();
       setClassMembersMap((prev) => ({ ...prev, [classId]: data }));
     } catch {
-      // Ignore transient error
+      // Abaikan error jaringan sesaat saat membuka accordion anggota
     }
   };
 
+  // Buka/tutup tabel anggota kelas dan muat datanya saat dibuka
   const handleToggleMembers = async (classId) => {
     if (expandedClassId === classId) {
       setExpandedClassId(null);
@@ -45,6 +50,7 @@ export default function ClassesTab({
     await fetchClassMembers(classId);
   };
 
+  // Buat kelas baru via POST /api/classes dan dapatkan kode gabung 6 huruf otomatis
   const handleCreateClass = async (e) => {
     e.preventDefault();
     setClassNotice(null);
@@ -64,6 +70,7 @@ export default function ClassesTab({
     }
   };
 
+  // Hapus kelas beserta soal kelasnya setelah konfirmasi modal
   const handleDeleteClass = (cls) => {
     setConfirmDialog({
       title: `Hapus Kelas "${cls.name}"?`,
@@ -89,6 +96,7 @@ export default function ClassesTab({
     });
   };
 
+  // Keluarkan siswa dari daftar anggota kelas via DELETE /api/classes/:id/members/:studentId
   const handleRemoveMember = (classId, member) => {
     setConfirmDialog({
       title: `Keluarkan "${member.username}"?`,
@@ -110,6 +118,7 @@ export default function ClassesTab({
     });
   };
 
+  // Reset seluruh progres soal kelas milik satu siswa via POST .../reset
   const handleResetMemberProgress = (classId, member) => {
     setConfirmDialog({
       title: `Reset Progres "${member.username}"?`,
@@ -132,6 +141,7 @@ export default function ClassesTab({
     });
   };
 
+  // Salin kode gabung kelas ke clipboard dan beri feedback singkat pada tombol
   const handleCopyCode = async (code) => {
     try {
       await navigator.clipboard?.writeText(code);
@@ -139,12 +149,13 @@ export default function ClassesTab({
       if (pushToast) pushToast(`Kode kelas ${code} disalin ke papan klip`);
       setTimeout(() => setCopiedCode((prev) => (prev === code ? '' : prev)), 1600);
     } catch {
-      // Ignore clipboard error
+      // Abaikan jika browser membatasi akses clipboard pada konteks non-HTTPS
     }
   };
 
   return (
     <>
+      {/* Form pembuatan kelas baru */}
       <div className="card-box">
         <h3 className="section-title">Buat Kelas Baru</h3>
         <form className="inline-create-form" onSubmit={handleCreateClass}>
@@ -169,6 +180,7 @@ export default function ClassesTab({
         )}
       </div>
 
+      {/* Daftar kartu kelas beserta aksi salin kode dan tabel anggota */}
       <div className="card-box">
         <h3 className="section-title">Daftar Kelas ({adminClasses.length})</h3>
         {adminClasses.length === 0 ? (
@@ -218,6 +230,7 @@ export default function ClassesTab({
                     </div>
                   </div>
 
+                  {/* Tabel anggota kelas yang dapat di-expand per kelas */}
                   {isExpanded && (
                     <div className="class-members-box">
                       {members.length === 0 ? (

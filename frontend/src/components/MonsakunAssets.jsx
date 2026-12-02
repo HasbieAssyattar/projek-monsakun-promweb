@@ -1,7 +1,9 @@
+// Kumpulan aset SVG inline, maskot MONI, ikon UI, modal dialog, dropdown kelas, dan toast
 /* eslint-disable react-refresh/only-export-components */
 import { useState, useCallback, useEffect, useRef } from 'react';
 import { useAudioPrefs } from '../utils/audio';
 
+// Peta string SVG vektor inline (logo, lencana, 14 pose MONI, dan latar halaman)
 const RAW_SVGS = {
   "logo_moni_mark": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 128 128\" width=\"128\" height=\"128\" fill=\"none\"><rect x=\"4\" y=\"8\" width=\"120\" height=\"116\" rx=\"30\" fill=\"#1D4ED8\"/><rect x=\"4\" y=\"4\" width=\"120\" height=\"114\" rx=\"30\" fill=\"#2563EB\"/><circle cx=\"64\" cy=\"64\" r=\"46\" fill=\"#3B82F6\" opacity=\"0.45\"/><path d=\"M104 16 L106.5 22 L112.5 24.5 L106.5 27 L104 33 L101.5 27 L95.5 24.5 L101.5 22 Z\" fill=\"#FACC15\"/><path d=\"M35 55 L26 21 C25 15 32 12 37 16 L60 36 Z\" fill=\"#F59E0B\"/><path d=\"M26 21 C25 15 32 12 37 16 L44 22 L31 32 Z\" fill=\"#1E293B\"/><path d=\"M38 50 L34 28 L52 42 Z\" fill=\"#FFFBF2\"/><path d=\"M93 55 L102 21 C103 15 96 12 91 16 L68 36 Z\" fill=\"#F59E0B\"/><path d=\"M102 21 C103 15 96 12 91 16 L84 22 L97 32 Z\" fill=\"#1E293B\"/><path d=\"M90 50 L94 28 L76 42 Z\" fill=\"#FFFBF2\"/><path d=\"M26 67 C26 44 43 32 64 32 C85 32 102 44 102 67 C102 85 88 99 64 99 C40 99 26 85 26 67 Z\" fill=\"#FBBF24\"/><path d=\"M28 71 L20 76 L31 82 Z\" fill=\"#FFFBF2\"/><path d=\"M100 71 L108 76 L97 82 Z\" fill=\"#FFFBF2\"/><path d=\"M28 71 C36 66 46 71 54 74 C60 71 68 71 74 74 C82 71 92 66 100 71 C97 88 84 99 64 99 C44 99 31 88 28 71 Z\" fill=\"#FFFBF2\"/><path d=\"M58 33 L64 24 L70 33 Z\" fill=\"#F59E0B\"/><path d=\"M36 96 C46 104 82 104 92 96 C95 103 91 112 82 114 C72 116 56 116 46 114 C37 112 33 103 36 96 Z\" fill=\"#FB7185\"/><rect x=\"54\" y=\"100\" width=\"20\" height=\"11\" rx=\"5.5\" fill=\"#F43F5E\"/><circle cx=\"47\" cy=\"63\" r=\"14.5\" fill=\"#E0F2FE\" fill-opacity=\"0.65\" stroke=\"#1D4ED8\" stroke-width=\"4.5\"/><circle cx=\"81\" cy=\"63\" r=\"14.5\" fill=\"#E0F2FE\" fill-opacity=\"0.65\" stroke=\"#1D4ED8\" stroke-width=\"4.5\"/><path d=\"M61.5 63 Q64 60 66.5 63\" stroke=\"#1D4ED8\" stroke-width=\"4.5\" stroke-linecap=\"round\"/><circle cx=\"47.5\" cy=\"63\" r=\"5\" fill=\"#1E293B\"/><circle cx=\"49.5\" cy=\"60.8\" r=\"1.9\" fill=\"#FFFFFF\"/><circle cx=\"80.5\" cy=\"63\" r=\"5\" fill=\"#1E293B\"/><circle cx=\"82.5\" cy=\"60.8\" r=\"1.9\" fill=\"#FFFFFF\"/><ellipse cx=\"34\" cy=\"77\" rx=\"5.2\" ry=\"3\" fill=\"#FB7185\" opacity=\"0.55\"/><ellipse cx=\"94\" cy=\"77\" rx=\"5.2\" ry=\"3\" fill=\"#FB7185\" opacity=\"0.55\"/><path d=\"M59 74 C59 71.8 69 71.8 69 74 C69 77 66.2 80 64 80 C61.8 80 59 77 59 74 Z\" fill=\"#1E293B\"/><path d=\"M55 84 Q64 92 73 84\" stroke=\"#1E293B\" stroke-width=\"3.2\" stroke-linecap=\"round\"/></svg>",
   "logo_moni_mark_inverse": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 128 128\" width=\"128\" height=\"128\" fill=\"none\"><rect x=\"4\" y=\"8\" width=\"120\" height=\"116\" rx=\"30\" fill=\"#DBEAFE\"/><rect x=\"4\" y=\"4\" width=\"120\" height=\"114\" rx=\"30\" fill=\"#FFFBF2\"/><circle cx=\"64\" cy=\"64\" r=\"46\" fill=\"#FEF9C3\" opacity=\"0.7\"/><path d=\"M104 16 L106.5 22 L112.5 24.5 L106.5 27 L104 33 L101.5 27 L95.5 24.5 L101.5 22 Z\" fill=\"#F59E0B\"/><path d=\"M35 55 L26 21 C25 15 32 12 37 16 L60 36 Z\" fill=\"#F59E0B\"/><path d=\"M26 21 C25 15 32 12 37 16 L44 22 L31 32 Z\" fill=\"#1E293B\"/><path d=\"M38 50 L34 28 L52 42 Z\" fill=\"#FFFBF2\"/><path d=\"M93 55 L102 21 C103 15 96 12 91 16 L68 36 Z\" fill=\"#F59E0B\"/><path d=\"M102 21 C103 15 96 12 91 16 L84 22 L97 32 Z\" fill=\"#1E293B\"/><path d=\"M90 50 L94 28 L76 42 Z\" fill=\"#FFFBF2\"/><path d=\"M26 67 C26 44 43 32 64 32 C85 32 102 44 102 67 C102 85 88 99 64 99 C40 99 26 85 26 67 Z\" fill=\"#FBBF24\"/><path d=\"M28 71 L20 76 L31 82 Z\" fill=\"#FFFBF2\"/><path d=\"M100 71 L108 76 L97 82 Z\" fill=\"#FFFBF2\"/><path d=\"M28 71 C36 66 46 71 54 74 C60 71 68 71 74 74 C82 71 92 66 100 71 C97 88 84 99 64 99 C44 99 31 88 28 71 Z\" fill=\"#FFFBF2\"/><path d=\"M58 33 L64 24 L70 33 Z\" fill=\"#F59E0B\"/><path d=\"M36 96 C46 104 82 104 92 96 C95 103 91 112 82 114 C72 116 56 116 46 114 C37 112 33 103 36 96 Z\" fill=\"#FB7185\"/><rect x=\"54\" y=\"100\" width=\"20\" height=\"11\" rx=\"5.5\" fill=\"#F43F5E\"/><circle cx=\"47\" cy=\"63\" r=\"14.5\" fill=\"#E0F2FE\" fill-opacity=\"0.65\" stroke=\"#2563EB\" stroke-width=\"4.5\"/><circle cx=\"81\" cy=\"63\" r=\"14.5\" fill=\"#E0F2FE\" fill-opacity=\"0.65\" stroke=\"#2563EB\" stroke-width=\"4.5\"/><path d=\"M61.5 63 Q64 60 66.5 63\" stroke=\"#2563EB\" stroke-width=\"4.5\" stroke-linecap=\"round\"/><circle cx=\"47.5\" cy=\"63\" r=\"5\" fill=\"#1E293B\"/><circle cx=\"49.5\" cy=\"60.8\" r=\"1.9\" fill=\"#FFFFFF\"/><circle cx=\"80.5\" cy=\"63\" r=\"5\" fill=\"#1E293B\"/><circle cx=\"82.5\" cy=\"60.8\" r=\"1.9\" fill=\"#FFFFFF\"/><ellipse cx=\"34\" cy=\"77\" rx=\"5.2\" ry=\"3\" fill=\"#FB7185\" opacity=\"0.55\"/><ellipse cx=\"94\" cy=\"77\" rx=\"5.2\" ry=\"3\" fill=\"#FB7185\" opacity=\"0.55\"/><path d=\"M59 74 C59 71.8 69 71.8 69 74 C69 77 66.2 80 64 80 C61.8 80 59 77 59 74 Z\" fill=\"#1E293B\"/><path d=\"M55 84 Q64 92 73 84\" stroke=\"#1E293B\" stroke-width=\"3.2\" stroke-linecap=\"round\"/></svg>",
@@ -29,6 +31,7 @@ const RAW_SVGS = {
   "scene_login_bg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 680 900\" width=\"680\" height=\"900\" fill=\"none\"><rect width=\"680\" height=\"900\" fill=\"#FACC15\"/><rect x=\"52\" y=\"138\" width=\"96\" height=\"24\" rx=\"12\" fill=\"#FEF08A\"/><circle cx=\"88\" cy=\"138\" r=\"18\" fill=\"#FEF08A\"/><rect x=\"510\" y=\"182\" width=\"110\" height=\"26\" rx=\"13\" fill=\"#FEF08A\"/><circle cx=\"556\" cy=\"182\" r=\"20\" fill=\"#FEF08A\"/><g transform=\"rotate(-12 120 320)\"><rect x=\"88\" y=\"288\" width=\"64\" height=\"64\" rx=\"18\" fill=\"#2563EB\"/><path d=\"M120 306 V334 M106 320 H134\" stroke=\"#FFFFFF\" stroke-width=\"7\" stroke-linecap=\"round\"/></g><g transform=\"rotate(11 560 330)\"><rect x=\"528\" y=\"298\" width=\"64\" height=\"64\" rx=\"18\" fill=\"#FB7185\"/><path d=\"M548 318 L572 342 M572 318 L548 342\" stroke=\"#FFFFFF\" stroke-width=\"7\" stroke-linecap=\"round\"/></g><g transform=\"rotate(8 130 560)\"><rect x=\"102\" y=\"532\" width=\"56\" height=\"56\" rx=\"16\" fill=\"#10B981\"/><path d=\"M118 560 H142\" stroke=\"#FFFFFF\" stroke-width=\"6.5\" stroke-linecap=\"round\"/></g><g transform=\"rotate(-9 552 550)\"><rect x=\"524\" y=\"522\" width=\"56\" height=\"56\" rx=\"16\" fill=\"#8B5CF6\"/><path d=\"M538 550 H566\" stroke=\"#FFFFFF\" stroke-width=\"6\" stroke-linecap=\"round\"/><circle cx=\"552\" cy=\"539\" r=\"4\" fill=\"#FFFFFF\"/><circle cx=\"552\" cy=\"561\" r=\"4\" fill=\"#FFFFFF\"/></g><path d=\"M210 210 L215 223 L228 228 L215 233 L210 246 L205 233 L192 228 L205 223 Z\" fill=\"#FFFBF2\"/><path d=\"M478 242 L482 252 L492 256 L482 260 L478 270 L474 260 L464 256 L474 252 Z\" fill=\"#FFFFFF\"/><path d=\"M0 742 Q170 662 356 728 Q520 676 680 734 L680 900 L0 900 Z\" fill=\"#34D399\"/><path d=\"M0 796 Q220 734 456 802 Q580 774 680 798 L680 900 L0 900 Z\" fill=\"#10B981\"/><rect x=\"78\" y=\"694\" width=\"12\" height=\"44\" rx=\"6\" fill=\"#92400E\"/><circle cx=\"84\" cy=\"676\" r=\"28\" fill=\"#059669\"/><rect x=\"582\" y=\"696\" width=\"12\" height=\"44\" rx=\"6\" fill=\"#92400E\"/><circle cx=\"588\" cy=\"680\" r=\"26\" fill=\"#059669\"/><circle cx=\"340\" cy=\"430\" r=\"168\" fill=\"#FFFBF2\" opacity=\"0.55\"/></svg>"
 };
 
+// Render SVG dari RAW_SVGS agar tajam di semua ukuran dan tersembunyi dari screen reader
 export function SvgArt({ name, className = '', style }) {
   const html = RAW_SVGS[name] || '';
   return (
@@ -41,6 +44,7 @@ export function SvgArt({ name, className = '', style }) {
   );
 }
 
+// Pemetaan nama file pose maskot ke kelas animasi mood di App.css
 const MONI_MOOD_MAP = {
   moni_01_welcome: 'welcome',
   moni_02_guiding: 'guiding',
@@ -58,6 +62,7 @@ const MONI_MOOD_MAP = {
   moni_14_peek_password: 'peek_password',
 };
 
+// Komponen maskot MONI; key={name} memicu ulang animasi transisi tiap pergantian ekspresi
 export function MoniMascot({ name = 'moni_07_cheerful', className = '', style, animated = true }) {
   const mood = MONI_MOOD_MAP[name] || 'cheerful';
   const animClasses = animated ? `moni-anim moni-switch mood-${mood}` : '';
@@ -71,6 +76,7 @@ export function MoniMascot({ name = 'moni_07_cheerful', className = '', style, a
   );
 }
 
+// Logo utama MONSAKUN untuk header login, sidebar siswa, dan sidebar panel staff
 export function MonsakunLogo({
   variant = 'horizontal',
   size = 'md',
@@ -120,6 +126,7 @@ export function MonsakunLogo({
   );
 }
 
+// Kumpulan ikon vektor ringan untuk navigasi, tombol aksi, dan kartu
 export const UIIcons = {
   foxMark: (
     <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -265,6 +272,7 @@ export const UIIcons = {
   )
 };
 
+// Medali lencana di beranda siswa (berwarna bila terbuka, abu-abu bila terkunci)
 export function BadgeMedal({ type, unlocked }) {
   const bgMap = {
     star: ['#FB7185', '#FFE4E6', '#FACC15'],
@@ -305,6 +313,7 @@ export function BadgeMedal({ type, unlocked }) {
   );
 }
 
+// Modal panduan 3 langkah bermain MONSAKUN (dipanggil dari Beranda Siswa dan GameWorkspace)
 export function TutorialModal({ open, onClose }) {
   if (!open) return null;
   return (
@@ -355,6 +364,7 @@ export function TutorialModal({ open, onClose }) {
   );
 }
 
+// Modal konfirmasi pengganti window.confirm untuk aksi hapus atau reset progres di StaffDashboard
 export function ConfirmDialog({ dialog, onClose }) {
   if (!dialog) return null;
   const isPrimary = dialog.tone === 'primary';
@@ -387,6 +397,7 @@ export function ConfirmDialog({ dialog, onClose }) {
   );
 }
 
+// Modal ubah judul level pengganti window.prompt di tab Kelola Soal
 export function RenameLevelDialog({ level, onClose, onSubmit }) {
   const [title, setTitle] = useState(level?.title || '');
   if (!level) return null;
@@ -425,6 +436,7 @@ export function RenameLevelDialog({ level, onClose, onSubmit }) {
   );
 }
 
+// Hook notifikasi toast singkat yang hilang otomatis setelah 3 detik
 export function useToasts() {
   const [toasts, setToasts] = useState([]);
   const pushToast = useCallback((text, tone = 'success') => {
@@ -437,10 +449,12 @@ export function useToasts() {
   return { toasts, pushToast };
 }
 
+// Dropdown pemilih kelas kustom dengan badge kode kelas di panel peringkat dan staff
 export function ClassSelect({ value, options, onChange, ariaLabel = 'Pilih kelas' }) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef(null);
 
+  // Tutup dropdown saat klik di luar area atau menekan tombol Escape
   useEffect(() => {
     if (!open) return;
     const onPointerDown = (e) => {
@@ -518,6 +532,7 @@ export function ClassSelect({ value, options, onChange, ariaLabel = 'Pilih kelas
   );
 }
 
+// Tombol pengatur efek suara (variant sidebar di beranda, topbar di layar permainan)
 export function AudioControls({ variant = 'sidebar' }) {
   const { sfxEnabled, toggleSfx } = useAudioPrefs();
   const isTopbar = variant === 'topbar';
@@ -537,6 +552,7 @@ export function AudioControls({ variant = 'sidebar' }) {
   );
 }
 
+// Wadah daftar notifikasi toast yang melayang di sudut layar
 export function ToastRegion({ toasts }) {
   if (!toasts || toasts.length === 0) return null;
   return (

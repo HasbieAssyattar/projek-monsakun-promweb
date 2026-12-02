@@ -1,17 +1,21 @@
+// Arena bermain MONSAKUN: papan persamaan target, 3 slot Triplet, rak kartu drag/klik/bebas, dan selebrasi
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { MoniMascot, UIIcons, TutorialModal, AudioControls } from './MonsakunAssets';
 import { playSfx } from '../utils/audio';
 
+// Konstanta jarak pemicu drag (px) dan durasi animasi terbang/balik kartu (ms)
 const DRAG_THRESHOLD_PX = 6;
 const CLICK_FLIGHT_MS = 260;
 const DROP_GLIDE_MS = 170;
 const SWAP_FLIGHT_MS = 220;
 const SPRING_BACK_MS = 240;
 
+// Cek preferensi pengurangan animasi sistem agar gerak kartu bisa dilewati
 const prefersReducedMotion = () =>
   typeof window !== 'undefined' &&
   window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
+// Pecah persamaan target (mis. "3 + 4 = 7") untuk dirender sebagai tile berwarna
 function parseDisplayEquation(rawEq) {
   const str = String(rawEq || '').trim();
   const m = str.match(/^(\d+)\s*([+\-−x×*÷/])\s*(\d+)(?:\s*=\s*(\d+|\?))?$/i);
@@ -37,6 +41,7 @@ function parseDisplayEquation(rawEq) {
   return { a, opSym, b, result: result ?? '?' };
 }
 
+// Label ramah siswa untuk 5 kode diagnostik error dari endpoint POST /check
 const ERROR_TAG_LABELS = {
   SYNTAX: 'Petunjuk · Urutan Cerita',
   OBJECT: 'Petunjuk · Nama Benda',
@@ -56,19 +61,24 @@ export default function GameWorkspace({
   onOpenStaffPanel,
   onQuestionCompleted,
 }) {
+  // Daftar soal di level ini; otomatis mulai dari soal pertama yang belum tuntas
   const [levelQuestions, setLevelQuestions] = useState(initialQuestions);
   const [currentQuestionIdx, setCurrentQuestionIdx] = useState(() => {
     const firstIncomplete = initialQuestions.findIndex((q) => !q.isCompleted);
     return firstIncomplete >= 0 ? firstIncomplete : 0;
   });
+  // Tiga slot jawaban Triplet [Keadaan Awal, Kejadian, Pertanyaan]
   const [slots, setSlots] = useState([null, null, null]);
   const [feedback, setFeedback] = useState(null);
+  // Koordinat {x, y, width, zIndex} bagi kartu yang digeser bebas di layar
   const [cardCoords, setCardCoords] = useState({});
   const [tutorialOpen, setTutorialOpen] = useState(false);
   const [celebrationOpen, setCelebrationOpen] = useState(false);
+  // Guard ref mencegah submit ganda saat tombol Periksa Susunan diklik cepat
   const [checking, setChecking] = useState(false);
   const checkingRef = useRef(false);
 
+  // State transient untuk visual pointer drag, animasi terbang FLIP, dan goyang slot penuh
   const [isPointerTracking, setIsPointerTracking] = useState(false);
   const [dragVisual, setDragVisual] = useState(null);
   const [flyingCards, setFlyingCards] = useState([]);
@@ -82,6 +92,7 @@ export default function GameWorkspace({
   const deckCardRefs = useRef({});
   const slotsRef = useRef(slots);
   const dragSessionRef = useRef(null);
+  // Menahan event click sesaat setelah drag berakhir agar tidak ikut memicu handleSelectCard
   const suppressClickRef = useRef(false);
   const flightUidRef = useRef(0);
   const timersRef = useRef(new Set());
@@ -90,6 +101,7 @@ export default function GameWorkspace({
     slotsRef.current = slots;
   }, [slots]);
 
+  // Daftarkan timer animasi agar mudah dibersihkan saat ganti soal atau keluar arena
   const scheduleTimer = useCallback((fn, delay) => {
     const id = setTimeout(() => {
       timersRef.current.delete(id);
@@ -99,6 +111,7 @@ export default function GameWorkspace({
     return id;
   }, []);
 
+  // Batalkan seluruh animasi terbang/drag yang masih berjalan
   const clearTransientAnimations = useCallback(() => {
     timersRef.current.forEach((id) => clearTimeout(id));
     timersRef.current.clear();
@@ -111,6 +124,7 @@ export default function GameWorkspace({
     setSlotsFullPulse(false);
   }, []);
 
+  // Bersihkan seluruh timer aktif saat komponen dilepas dari DOM
   useEffect(() => {
     const timers = timersRef.current;
     return () => {
@@ -119,6 +133,7 @@ export default function GameWorkspace({
     };
   }, []);
 
+  // Tandai kartu yang kembali ke rak agar memutar animasi masuk
   const markDeckReturnAnimation = useCallback(
     (cardId) => {
       if (!cardId || prefersReducedMotion()) return;
@@ -130,6 +145,7 @@ export default function GameWorkspace({
     [scheduleTimer]
   );
 
+  // Naikkan key pendaratan slot agar animasi CSS slotCardLand terpicu ulang
   const bumpSlotDropKey = useCallback((slotIndex) => {
     setSlotDropKeys((prev) => {
       const next = [...prev];
@@ -138,6 +154,7 @@ export default function GameWorkspace({
     });
   }, []);
 
+  // Luncurkan kartu overlay terbang (FLIP) dari koordinat asal ke koordinat slot tujuan
   const launchFlight = useCallback(
     ({ card, fromRect, toRect, targetSlotIndex, variant, durationMs }) => {
       if (!fromRect || !toRect || prefersReducedMotion()) {
@@ -185,8 +202,9 @@ export default function GameWorkspace({
     [bumpSlotDropKey, scheduleTimer]
   );
 
+  // Deteksi apakah posisi pointer saat ini berada di atas salah satu dari 3 slot
   const findHoveredSlot = useCallback((clientX, clientY) => {
-    const pad = 4;
+    const pad = 6;
     for (let i = 0; i < 3; i += 1) {
       const el = slotRefs.current[i];
       if (!el) continue;
@@ -203,16 +221,18 @@ export default function GameWorkspace({
     return null;
   }, []);
 
-  // Preserves exact free-position placement anywhere on the workspace container
+  // Simpan posisi bebas kartu di dalam batas viewport agar tetap terlihat tanpa scroll
   const placeCardFreely = useCallback((cardId, rect) => {
     const containerRect = gameContainerRef.current?.getBoundingClientRect();
     if (!containerRect) return;
-    const width = Math.min(rect.width, Math.max(220, window.innerWidth - 16));
+    const width = Math.min(rect.width, Math.max(140, window.innerWidth - 16));
+    const cardHeight = Math.min(rect.height || 56, Math.max(44, window.innerHeight - 16));
     const minX = -containerRect.left + 8;
     const maxX = window.innerWidth - containerRect.left - width - 8;
     const minY = -containerRect.top + 8;
+    const maxY = window.innerHeight - containerRect.top - cardHeight - 8;
     const x = Math.min(Math.max(rect.left - containerRect.left, minX), Math.max(minX, maxX));
-    const y = Math.max(rect.top - containerRect.top, minY);
+    const y = Math.min(Math.max(rect.top - containerRect.top, minY), Math.max(minY, maxY));
     const zIndex = ++freeZIndexRef.current;
     setCardCoords((prev) => ({
       ...prev,
@@ -220,6 +240,7 @@ export default function GameWorkspace({
     }));
   }, []);
 
+  // Pindah ke nomor soal lain dan kosongkan slot serta koordinat kartu bebas
   const selectQuestion = (idx) => {
     if (idx < 0 || idx >= levelQuestions.length) return;
     clearTransientAnimations();
@@ -230,6 +251,7 @@ export default function GameWorkspace({
     setFeedback(null);
   };
 
+  // Mulai pelacakan pointer saat pengguna menekan kartu di rak atau di dalam slot
   const startPointerTracking = (e, sourceType, card, sourceSlotIndex = null) => {
     if (!card) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
@@ -254,6 +276,7 @@ export default function GameWorkspace({
     setIsPointerTracking(true);
   };
 
+  // Listener global pointermove/pointerup untuk drag rak->slot, tukar slot, drop bebas, dan balik
   useEffect(() => {
     if (!isPointerTracking) return;
 
@@ -310,6 +333,7 @@ export default function GameWorkspace({
       const targetIndex = findHoveredSlot(e.clientX, e.clientY);
       const currentSlots = slotsRef.current;
 
+      // Kasus 1: seret kartu dari rak ke salah satu slot jawaban
       if (session.sourceType === 'deck' && targetIndex !== null) {
         const displacedCard = currentSlots[targetIndex];
         const updatedSlots = [...currentSlots];
@@ -333,6 +357,7 @@ export default function GameWorkspace({
         return;
       }
 
+      // Kasus 2: tukar isi kartu antar dua slot berbeda
       if (
         session.sourceType === 'slot' &&
         targetIndex !== null &&
@@ -371,6 +396,7 @@ export default function GameWorkspace({
         return;
       }
 
+      // Kasus 3: lepas kartu di luar slot mana pun untuk penempatan bebas di arena
       if (targetIndex === null) {
         if (session.sourceType === 'slot') {
           const updatedSlots = [...currentSlots];
@@ -388,6 +414,7 @@ export default function GameWorkspace({
         return;
       }
 
+      // Kasus 4: dilepas ke slot asal yang sama, kembalikan dengan animasi memantul
       const originEl =
         session.sourceType === 'deck'
           ? deckCardRefs.current[session.card.id]
@@ -435,6 +462,7 @@ export default function GameWorkspace({
     scheduleTimer,
   ]);
 
+  // Pasang kartu dari rak ke slot kosong pertama saat pengguna mengklik kartu
   const handleSelectCard = (card) => {
     if (suppressClickRef.current) return;
     const emptyIndex = slots.findIndex((s) => s === null);
@@ -461,6 +489,7 @@ export default function GameWorkspace({
     });
   };
 
+  // Lepaskan kartu dari slot (klik atau Enter/Space) kembali ke rak
   const handleRemoveFromSlot = (index) => {
     if (suppressClickRef.current) return;
     const removedCard = slots[index];
@@ -475,6 +504,7 @@ export default function GameWorkspace({
   const currentQuestion = levelQuestions[currentQuestionIdx] || null;
   const allCards = currentQuestion?.cards ?? [];
   const usedCardIds = slots.filter(Boolean).map((c) => c.id);
+  // Pisahkan kartu yang belum masuk slot menjadi kartu di rak dan kartu bebas di layar
   const deckCards = allCards.filter((c) => !usedCardIds.includes(c.id));
   const dockedDeckCards = deckCards.filter((c) => !cardCoords[c.id]);
   const freeDeckCards = deckCards.filter((c) => Boolean(cardCoords[c.id]));
@@ -482,6 +512,7 @@ export default function GameWorkspace({
   const isDraggingActive = dragVisual?.phase === 'dragging';
   const isStaff = user?.role === 'admin' || user?.role === 'teacher';
 
+  // Kirim susunan 3 slot ke POST /api/levels/:id/check dengan proteksi anti-klik-ganda
   const handleCheckAnswer = async () => {
     if (!level || !currentQuestion || checkingRef.current) return;
     checkingRef.current = true;
@@ -501,6 +532,7 @@ export default function GameWorkspace({
       setFeedback(data);
 
       if (data.isCorrect) {
+        // Munculkan modal selebrasi hanya saat pertama kali menuntaskan level atau di soal terakhir saat replay
         const wasLevelCompleted =
           levelQuestions.length > 0 && levelQuestions.every((q) => q.isCompleted);
         const isLastQuestion = currentQuestionIdx === levelQuestions.length - 1;
@@ -536,7 +568,7 @@ export default function GameWorkspace({
   const isCorrect = Boolean(feedback?.isCorrect);
   const isError = Boolean(feedback && !feedback.isCorrect);
 
-  // Detect highlighted diagnostic slot if backend message mentions Slot 1 / 2 / 3
+  // Sorot slot yang bermasalah bila pesan diagnostik backend menyebut Slot 1, 2, atau 3
   const errorText = String(feedback?.feedback || '');
   const badSlotIdx = isError
     ? errorText.includes('Slot 1')
@@ -551,6 +583,7 @@ export default function GameWorkspace({
   const filledSlotsCount = slots.filter(Boolean).length;
   const completedCountInLevel = levelQuestions.filter((q) => q.isCompleted).length;
 
+  // Tentukan ekspresi maskot MONI secara dinamis mengikuti kondisi soal dan slot
   const mascotPose = isCorrect
     ? completedCountInLevel >= levelQuestions.length || currentQuestionIdx === levelQuestions.length - 1
       ? 'moni_08_overjoyed'
@@ -578,6 +611,7 @@ export default function GameWorkspace({
       ref={gameContainerRef}
       className={`game-screen game-container ${isDraggingActive ? 'is-dragging-active' : ''}`}
     >
+      {/* Topbar: tombol kembali, daftar nomor soal horizontal, kontrol suara, dan cara main */}
       <header className="game-topbar">
         <div className="game-topbar-left">
           <button
@@ -623,6 +657,8 @@ export default function GameWorkspace({
           <button
             type="button"
             className="top-pill-btn"
+            aria-label="Cara Main"
+            title="Cara Main"
             onClick={() => {
               playSfx('click');
               setTutorialOpen(true);
@@ -635,6 +671,8 @@ export default function GameWorkspace({
             <button
               type="button"
               className="top-pill-btn"
+              aria-label={user?.role === 'admin' ? 'Admin' : 'Panel Guru'}
+              title={user?.role === 'admin' ? 'Admin' : 'Panel Guru'}
               onClick={() => {
                 clearTransientAnimations();
                 onOpenStaffPanel();
@@ -648,9 +686,11 @@ export default function GameWorkspace({
         </div>
       </header>
 
+      {/* Area bermain utama (papan target, 3 slot, umpan balik, rak kartu, dan tombol aksi) */}
       <main className="game-body view-animate">
+        {/* Papan target persamaan dan maskot MONI (samping kanan di mobile dan desktop) */}
         <section className="target-board">
-          <div>
+          <div className="target-head">
             <div className="target-kicker num">
               Soal {currentQuestion?.question_number ?? 1} dari {levelQuestions.length || 1} ·{' '}
               {level?.title}
@@ -658,32 +698,33 @@ export default function GameWorkspace({
             <p className="target-instruction">
               {currentQuestion?.instruction ?? level?.instruction}
             </p>
-            <div className="equation-row">
-              {parsedEq ? (
-                <>
-                  <span className="eq-tile num-a">{parsedEq.a}</span>
-                  <span className="eq-tile op">{parsedEq.opSym}</span>
-                  <span className="eq-tile num-b">{parsedEq.b}</span>
-                  <span className="eq-tile eq-sign">=</span>
-                  <span className={`eq-tile qmark ${isCorrect ? 'solved' : ''}`}>
-                    {isCorrect ? parsedEq.result : '?'}
-                  </span>
-                </>
-              ) : (
-                <span className="eq-tile num-a" style={{ transform: 'none', padding: '0 20px' }}>
-                  {rawEq}
+          </div>
+          <div className="equation-row">
+            {parsedEq ? (
+              <>
+                <span className="eq-tile num-a">{parsedEq.a}</span>
+                <span className="eq-tile op">{parsedEq.opSym}</span>
+                <span className="eq-tile num-b">{parsedEq.b}</span>
+                <span className="eq-tile eq-sign">=</span>
+                <span className={`eq-tile qmark ${isCorrect ? 'solved' : ''}`}>
+                  {isCorrect ? parsedEq.result : '?'}
                 </span>
-              )}
-              <div className="multi-answer-tip">
-                {UIIcons.bulb}
-                <span>Satu soal bisa punya lebih dari 1 susunan cerita yang benar!</span>
-              </div>
+              </>
+            ) : (
+              <span className="eq-tile num-a" style={{ transform: 'none', padding: '0 20px' }}>
+                {rawEq}
+              </span>
+            )}
+            <div className="multi-answer-tip">
+              {UIIcons.bulb}
+              <span>Satu soal bisa punya lebih dari 1 susunan cerita yang benar!</span>
             </div>
           </div>
           <MoniMascot name={mascotPose} className="target-mascot" />
         </section>
 
-        <section aria-label="Tiga slot cerita matematika">
+        {/* Tiga slot susunan Triplet: Keadaan Awal, Kejadian, Pertanyaan */}
+        <section className="slots-section" aria-label="Tiga slot cerita matematika">
           <div className={`slots-container ${slotsFullPulse ? 'slots-full-pulse' : ''}`}>
             {slotConfigs.map((cfg, index) => {
               const slotCard = slots[index];
@@ -773,6 +814,7 @@ export default function GameWorkspace({
           </div>
         </section>
 
+        {/* Panel umpan balik diagnostik atau pujian setelah klik Periksa Susunan */}
         {feedback && (
           <section className={`mk-feedback-banner ${feedback.isCorrect ? 'success' : 'error'}`}>
             <MoniMascot
@@ -793,6 +835,7 @@ export default function GameWorkspace({
           </section>
         )}
 
+        {/* Rak kartu kalimat yang belum terpasang maupun belum digeser bebas */}
         <section
           className={`deck-section ${
             isDraggingActive &&
@@ -848,6 +891,7 @@ export default function GameWorkspace({
           </div>
         </section>
 
+        {/* Bar tombol aksi bawah: Reset Slot, Rapikan Kartu, Periksa Susunan, dan lanjut */}
         <footer className="game-action-bar">
           <div className="game-action-left">
             <button
@@ -889,7 +933,6 @@ export default function GameWorkspace({
               <button
                 type="button"
                 className="btn-primary"
-                style={{ minHeight: 52, padding: '0 24px', borderRadius: 16 }}
                 onClick={() => selectQuestion(currentQuestionIdx + 1)}
               >
                 <span>Soal Berikutnya</span>
@@ -899,7 +942,6 @@ export default function GameWorkspace({
               <button
                 type="button"
                 className="btn-emerald"
-                style={{ minHeight: 52, padding: '0 24px', borderRadius: 16 }}
                 onClick={() => setCelebrationOpen(true)}
               >
                 <span>Selebrasi Level</span>
@@ -909,7 +951,7 @@ export default function GameWorkspace({
         </footer>
       </main>
 
-      {/* Free-positioned cards scattered anywhere on the screen */}
+      {/* Kartu yang diletakkan bebas di koordinat layar */}
       {freeDeckCards.map((card, idx) => {
         const pos = cardCoords[card.id];
         const isDragOrigin =
@@ -942,7 +984,7 @@ export default function GameWorkspace({
         );
       })}
 
-      {/* FLIP flight cards */}
+      {/* Overlay kartu terbang animasi FLIP */}
       {flyingCards.map((item) => {
         const targetOffsetX = item.variant === 'deck' ? 12 : 0;
         const targetOffsetY = item.variant === 'deck' ? 16 : 0;
@@ -972,7 +1014,7 @@ export default function GameWorkspace({
         );
       })}
 
-      {/* Active pointer drag card */}
+      {/* Overlay kartu yang sedang diikuti pointer saat drag */}
       {dragVisual && (
         <div
           aria-hidden="true"
@@ -999,6 +1041,7 @@ export default function GameWorkspace({
 
       <TutorialModal open={tutorialOpen} onClose={() => setTutorialOpen(false)} />
 
+      {/* Modal selebrasi saat level berhasil dituntaskan */}
       {celebrationOpen && (
         <div
           className="mk-modal-backdrop"

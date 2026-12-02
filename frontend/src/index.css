@@ -1,4 +1,6 @@
+/* Token desain global MONSAKUN: warna permukaan, brand, status, tipografi, gerak, dan bayangan */
 :root {
+  /* Warna latar kanvas, kartu, dan baki kartu */
   --bg-canvas: #FFFBF2;
   --bg: #FFFBF2;
   --bg-surface: #FFFFFF;
@@ -7,6 +9,7 @@
   --surface-subtle: #F8FAFC;
   --bg-tray: #EFE9DC;
 
+  /* Warna aksen utama (biru brand dan sky) */
   --brand-primary: #2563EB;
   --brand-primary-dark: #1D4ED8;
   --brand-primary-soft: #EFF6FF;
@@ -19,6 +22,7 @@
   --brand-sky-dark: #0284C7;
   --brand-sky-soft: #F0F9FF;
 
+  /* Warna gamifikasi emas, slot hangat, sukses, coral error, dan violet */
   --reward-gold: #FACC15;
   --reward-amber: #F59E0B;
   --reward-lip: #D97706;
@@ -49,6 +53,7 @@
   --accent-violet-dark: #6D28D9;
   --accent-violet-soft: #F5F3FF;
 
+  /* Warna teks dan garis tepi */
   --text-primary: #1E293B;
   --text-secondary: #64748B;
   --text-muted: #94A3B8;
@@ -58,11 +63,13 @@
   --border: #E2E8F0;
   --border-strong: #CBD5E1;
 
+  /* Font judul (Poppins) dan isi (Nunito Sans) */
   --font-display: 'Poppins', system-ui, -apple-system, sans-serif;
   --font-body: 'Nunito Sans', system-ui, -apple-system, sans-serif;
   --sans: 'Nunito Sans', system-ui, -apple-system, sans-serif;
   --mono: 'Poppins', ui-monospace, sans-serif;
 
+  /* Kurva animasi, sudut membulat, dan tingkat bayangan */
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
   --ease-exit: cubic-bezier(0.4, 0, 1, 1);
@@ -81,6 +88,7 @@
   color-scheme: light;
 }
 
+/* Reset dasar box-sizing agar perhitungan lebar konsisten di semua browser */
 *,
 *::before,
 *::after {
@@ -89,6 +97,7 @@
   padding: 0;
 }
 
+/* Dasar halaman memakai overflow-x: clip agar tidak mematahkan sticky/fixed layout */
 html,
 body {
   min-height: 100%;
@@ -121,6 +130,7 @@ button {
   background: none;
 }
 
+/* Garis fokus aksesibel untuk navigasi keyboard */
 button:focus-visible,
 input:focus-visible,
 select:focus-visible,
@@ -135,6 +145,7 @@ svg {
   flex-shrink: 0;
 }
 
+/* Helper pembungkus agar SVG maskot/ikon menyesuaikan ukuran kontainernya */
 .svg-fit {
   display: inline-flex;
   align-items: center;
@@ -146,6 +157,7 @@ svg {
   height: 100%;
 }
 
+/* Angka tabular agar posisi kolom skor dan soal tidak bergeser */
 .num {
   font-variant-numeric: tabular-nums;
 }
