@@ -39,6 +39,26 @@ const HOME_TOUR_STEPS = [
   },
 ];
 
+// Cocokkan tema latar kartu dengan operasi cerita pada judul atau persamaan agar ikon ilustrasi selalu akurat.
+function getLevelThemeIdx(lvl, idx) {
+  const title = String(lvl?.title || '').toLowerCase();
+  if (/(penjumlahan|menjumlah|tambah)/.test(title)) return 1;
+  if (/(pengurangan|mengurang|kurang|selisih)/.test(title)) return 2;
+  if (/(perkalian|mengali|\bkali\b)/.test(title)) return 3;
+  if (/(pembagian|membagi|\bbagi\b)/.test(title)) return 4;
+
+  const eqMatch = String(lvl?.target_equation || '').match(/\d+\s*([+\-−x×*÷/])\s*\d+/i);
+  if (eqMatch) {
+    const op = eqMatch[1].toLowerCase();
+    if (op === '+') return 1;
+    if (op === '-' || op === '−') return 2;
+    if (op === 'x' || op === '×' || op === '*') return 3;
+    if (op === '÷' || op === '/') return 4;
+  }
+
+  return (idx % 4) + 1;
+}
+
 export default function StudentLevelsView({
   apiUrl,
   user,
@@ -360,7 +380,7 @@ export default function StudentLevelsView({
             </div>
             <section className="levels-adventure-grid">
               {mainLevels.map((lvl, idx) => {
-                const themeIdx = (idx % 3) + 1;
+                const themeIdx = getLevelThemeIdx(lvl, idx);
                 const done = Number(lvl.completedQuestions) || 0;
                 const total = Number(lvl.totalQuestions) || 0;
                 const isDone = Boolean(lvl.isCompleted);

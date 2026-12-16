@@ -1078,6 +1078,9 @@
 .adventure-card.lvl-3 {
   background: var(--brand-primary);
 }
+.adventure-card.lvl-4 {
+  background: var(--state-success);
+}
 
 .adventure-card-top {
   position: relative;
@@ -1141,6 +1144,9 @@
 }
 .adventure-card.lvl-3 .btn-white-pill {
   color: var(--brand-primary);
+}
+.adventure-card.lvl-4 .btn-white-pill {
+  color: var(--state-success-dark);
 }
 
 .adventure-scene-art {
