@@ -4,6 +4,7 @@ const { requireAuth } = require('../auth');
 
 const router = express.Router();
 
+// Terima variasi simbol operator (termasuk minus Unicode dan x/×/*) agar input guru dari keyboard maupun picker selalu cocok.
 function parseEquation(equation) {
   const match = String(equation || '').match(/(\d+)\s*([+\-−x×*÷/])\s*(\d+)/i);
   if (!match) return { first: 3, second: 4, op: 'ADD' };
@@ -16,6 +17,7 @@ function parseEquation(equation) {
   return { first: Number(match[1]), second: Number(match[3]), op };
 }
 
+// Kunci level secara berurutan per grup (Soal Utama vs tiap Soal Kelas) khusus siswa; guru dan admin tetap bebas pratinjau.
 function annotateLevelLocks(levels, role) {
   if (role !== 'student') {
     return levels.map((lvl) => ({ ...lvl, isLocked: false }));
@@ -30,6 +32,7 @@ function annotateLevelLocks(levels, role) {
   });
 }
 
+// Validasi ulang penguncian level di server agar siswa tidak bisa melompat level lewat panggilan API langsung.
 async function isLevelUnlockedForStudent(studentId, level) {
   const isMain = level.class_id === null || level.class_id === undefined;
   const [prevLevels] = isMain
@@ -115,6 +118,7 @@ async function syncLevelProgress(userId, levelId) {
   return { levelCompleted, completedQuestions, totalQuestions };
 }
 
+// Evaluasi berurutan sesuai model diagnostik Triplet MONSAKUN (sintaks -> objek -> operasi -> urutan angka -> nilai angka) agar petunjuk paling mendasar muncul lebih dulu.
 function evaluateStorySlots([slot1, slot2, slot3], targetEquation) {
   if (slot1.card_role !== 'INITIAL') {
     return {
@@ -383,6 +387,7 @@ router.post('/:id/check', requireAuth, async (req, res, next) => {
       });
     }
 
+    // Jangan tambah attempts jika soal sudah pernah tuntas agar latihan ulang ("Mainkan Lagi") tidak menurunkan skor siswa.
     const recordFailedAttempt = async (errorType) => {
       await pool.query(
         `INSERT INTO user_question_progress (user_id, level_id, question_id, is_completed, attempts)
@@ -403,6 +408,7 @@ router.post('/:id/check', requireAuth, async (req, res, next) => {
       return res.json(evaluation);
     }
 
+    // Evaluasi attempts sebelum is_completed diubah karena MySQL memproses klausa ON DUPLICATE KEY UPDATE dari kiri ke kanan.
     await pool.query(
       `INSERT INTO user_question_progress (user_id, level_id, question_id, is_completed, attempts, completed_at)
        VALUES (?, ?, ?, TRUE, 1, CURRENT_TIMESTAMP)

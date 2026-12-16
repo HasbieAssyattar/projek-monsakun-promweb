@@ -1,12 +1,14 @@
 const crypto = require('crypto');
 const { pool } = require('./db');
 
+// Gagalkan startup di produksi jika AUTH_SECRET kosong supaya token tidak pernah ditandatangani dengan kunci dev.
 if (process.env.NODE_ENV === 'production' && !process.env.AUTH_SECRET) {
   throw new Error('AUTH_SECRET wajib diset di environment produksi.');
 }
 const AUTH_SECRET = process.env.AUTH_SECRET || 'monsakun-local-dev-secret';
 const TOKEN_TTL_SECONDS = 60 * 60 * 24; // 24 jam
 
+// Implementasi JWT HS256 memakai node:crypto bawaan tanpa dependency pihak ketiga.
 function base64UrlEncode(input) {
   const buf = Buffer.isBuffer(input) ? input : Buffer.from(String(input), 'utf8');
   return buf.toString('base64').replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
@@ -45,6 +47,7 @@ function verifyToken(token) {
   );
   const sigBuf = Buffer.from(sig, 'utf8');
   const expectedBuf = Buffer.from(expectedSig, 'utf8');
+  // Gunakan timingSafeEqual agar perbandingan signature tidak rentan timing attack.
   if (sigBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(sigBuf, expectedBuf)) {
     return null;
   }
@@ -75,12 +78,14 @@ function verifyPassword(plain, stored) {
     if (derived.length !== storedBuf.length) return { valid: false, needsUpgrade: false };
     return { valid: crypto.timingSafeEqual(derived, storedBuf), needsUpgrade: false };
   }
+  // Tetap terima password plaintext lama dan tandai needsUpgrade agar otomatis di-hash saat login berhasil.
   const a = Buffer.from(String(plain), 'utf8');
   const b = Buffer.from(stored, 'utf8');
   const valid = a.length === b.length && crypto.timingSafeEqual(a, b);
   return { valid, needsUpgrade: valid };
 }
 
+// Ambil ulang user dari DB pada tiap request agar perubahan role atau penghapusan akun langsung berlaku sebelum JWT kedaluwarsa.
 async function requireAuth(req, res, next) {
   const authHeader = req.headers.authorization || '';
   const match = authHeader.match(/^Bearer\s+(.+)$/i);

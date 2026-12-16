@@ -22,6 +22,7 @@ const ERROR_TYPE_SHORT = {
   NUMBER_VALUE: 'Nilai Angka',
 };
 
+// Normalisasi nama objek ke lowercase dan paksa operation_type hanya di kartu CHANGE agar evaluasi Triplet konsisten.
 function validateAndNormalizeCards(cards) {
   const validRoles = new Set(['INITIAL', 'CHANGE', 'QUESTION']);
   const validOps = new Set(['ADD', 'SUB', 'MUL', 'DIV']);
@@ -61,6 +62,7 @@ function validateAndNormalizeCards(cards) {
   return { cards: normalized };
 }
 
+// Netralisasi karakter awal rumus (=, +, -, @) dengan tanda petik tunggal untuk mencegah CSV formula injection saat dibuka di Excel.
 function escapeCsvCell(value) {
   let str = value === null || value === undefined ? '' : String(value);
   if (/^[=+\-@\t\r]/.test(str)) {
@@ -452,6 +454,7 @@ router.get('/export-csv', requireAuth, requireRole('teacher', 'admin'), async (r
       ),
     ];
 
+    // Sertakan UTF-8 BOM (\uFEFF) agar Excel di Windows membaca karakter khusus Indonesia dan tanda hubung dengan benar.
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', 'attachment; filename="nilai-monsakun.csv"');
     res.send(`\uFEFF${lines.join('\r\n')}`);
@@ -619,6 +622,7 @@ router.post(
     const conn = await pool.getConnection();
     try {
       await conn.beginTransaction();
+      // Kunci baris level dengan FOR UPDATE agar batas MAX_QUESTIONS_PER_LEVEL tidak tertembus request paralel.
       const [lvlRows] = await conn.query('SELECT * FROM levels WHERE id = ? FOR UPDATE', [id]);
       if (lvlRows.length === 0) {
         await conn.rollback();
@@ -735,6 +739,7 @@ router.put('/questions/:id', requireAuth, requireRole('teacher', 'admin'), async
       id,
     ]);
 
+    // Soal #1 menjadi metadata ringkasan level, jadi perbarui tabel levels juga saat soal pertama diedit.
     if (q.question_number === 1) {
       await conn.query('UPDATE levels SET instruction = ?, target_equation = ? WHERE id = ?', [
         cleanInstruction,

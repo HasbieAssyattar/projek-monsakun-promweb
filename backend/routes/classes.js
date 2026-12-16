@@ -4,8 +4,10 @@ const { pool, deleteLevelsByIds } = require('../db');
 const { requireAuth, requireRole } = require('../auth');
 
 const router = express.Router();
+// Hilangkan karakter mirip (0/O, 1/I) agar kode kelas mudah dibaca siswa di papan tulis.
 const JOIN_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
+// Gunakan randomBytes kriptografis agar kode gabung kelas tidak mudah ditebak.
 function generateJoinCode(length = 6) {
   const bytes = crypto.randomBytes(length);
   let out = '';
@@ -157,6 +159,7 @@ router.post(
         return res.status(403).json({ message: 'Kamu hanya bisa mereset progres siswa di kelasmu.' });
       }
 
+      // Reset hanya progres pada level milik kelas ini agar progres siswa di Soal Utama atau kelas lain tidak ikut terhapus.
       const [classLevels] = await conn.query('SELECT id FROM levels WHERE class_id = ?', [classId]);
       const levelIds = classLevels.map((l) => l.id);
       if (levelIds.length > 0) {
@@ -257,6 +260,7 @@ router.post('/student/join-class', requireAuth, requireRole('student'), async (r
     }
     const cls = clsRows[0];
 
+    // Pakai INSERT IGNORE agar double-click tombol Gabung tidak memicu error duplikat pada unique key uq_class_student.
     const [insRes] = await pool.query(
       'INSERT IGNORE INTO class_members (class_id, student_id) VALUES (?, ?)',
       [cls.id, req.actor.id]

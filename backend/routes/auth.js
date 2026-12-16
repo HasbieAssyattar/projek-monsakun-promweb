@@ -12,6 +12,7 @@ const authAttemptsByIp = new Map();
 function authRateLimit(req, res, next) {
   const ip = req.ip || req.socket?.remoteAddress || 'unknown';
   const now = Date.now();
+  // Bersihkan entri kedaluwarsa secara malas saat map membesar agar memori tidak tumbuh tanpa batas.
   if (authAttemptsByIp.size > 1000) {
     for (const [key, val] of authAttemptsByIp) {
       if (now - val.windowStart >= AUTH_WINDOW_MS) authAttemptsByIp.delete(key);
@@ -64,12 +65,14 @@ router.post('/login', authRateLimit, async (req, res, next) => {
   }
 });
 
+// Gagalkan startup di produksi jika secret Turnstile belum diset agar fallback dev tidak meloloskan bot.
 if (process.env.NODE_ENV === 'production' && !process.env.TURNSTILE_SECRET_KEY) {
   throw new Error('TURNSTILE_SECRET_KEY wajib diset di environment produksi.');
 }
 const TURNSTILE_SECRET =
   process.env.TURNSTILE_SECRET_KEY || '1x0000000000000000000000000000000AA';
 
+// Verifikasi token Cloudflare Turnstile di sisi server karena pengecekan di browser bisa dilewati langsung lewat API.
 async function verifyTurnstileToken(token, remoteIp) {
   const cleanToken = String(token || '').trim();
   if (!cleanToken) return { ok: false, message: 'Verifikasi "Saya bukan robot" wajib diselesaikan.' };
@@ -131,6 +134,7 @@ router.post('/register', authRateLimit, async (req, res, next) => {
     const token = signToken(user);
     res.status(201).json({ token, user });
   } catch (err) {
+    // Tangani race condition saat dua request mendaftar dengan username sama secara bersamaan.
     if (err.code === 'ER_DUP_ENTRY') {
       return res.status(409).json({ message: `Username "${cleanUsername}" sudah digunakan.` });
     }

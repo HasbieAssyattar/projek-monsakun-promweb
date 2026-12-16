@@ -4,11 +4,13 @@ const { requireAuth } = require('../auth');
 
 const router = express.Router();
 
+// Satu sumber aturan skor (100 poin percobaan pertama, -10 per ulang, minimal 60) agar Papan Peringkat dan Analitik selalu identik.
 function calcQuestionPoints(attempts) {
   const att = Math.max(1, Number(attempts) || 1);
   return Math.max(60, 100 - (att - 1) * 10);
 }
 
+// Tie-breaker deterministik (poin -> jumlah soal tuntas -> rata-rata skor -> abjad) agar posisi peringkat tidak berubah acak saat nilai seri.
 function rankLeaderboardEntries(rows) {
   return [...rows]
     .sort(
@@ -27,6 +29,7 @@ router.get('/', requireAuth, async (req, res, next) => {
   const rawClassId = Number(req.query.classId);
 
   try {
+    // Batasi pilihan kelas sesuai peran (siswa hanya kelas yang diikuti, guru hanya kelas miliknya) agar data kelas lain tidak bocor.
     let availableClasses = [];
     if (actor.role === 'admin') {
       const [rows] = await pool.query('SELECT id, name, join_code FROM classes ORDER BY id ASC');
@@ -189,6 +192,7 @@ router.get('/', requireAuth, async (req, res, next) => {
         username: s.username,
         className: classNameByStudent[s.id] || 'Umum',
         completedQuestions,
+        // Pakai Math.max agar rasio ketuntasan tidak pernah melebihi pembilang (mis. 21/20) saat siswa menyelesaikan soal kelas tambahan.
         totalQuestions: Math.max(baseTotalQ, completedQuestions),
         completedLevels,
         avgScorePerQuestion,

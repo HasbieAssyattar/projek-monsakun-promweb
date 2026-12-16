@@ -1,5 +1,6 @@
 const mysql = require('mysql2/promise');
 
+// Prioritaskan MYSQL_URL untuk lingkungan cloud (Railway); fallback ke variabel DB_* terpisah untuk MySQL lokal.
 const pool = process.env.MYSQL_URL
   ? mysql.createPool(process.env.MYSQL_URL)
   : mysql.createPool({
@@ -13,9 +14,10 @@ const pool = process.env.MYSQL_URL
       connectionLimit: 10,
     });
 
-// Pastikan skema lengkap tersedia saat MySQL aktif
+// Migrasi skema idempoten saat startup agar database lama maupun baru selalu punya kolom, enum, dan indeks yang dibutuhkan.
 async function ensureSchema(hashPassword) {
   try {
+    // Perpanjang kolom password karena hash scrypt$salt$hex membutuhkan >160 karakter.
     await pool.query('ALTER TABLE users MODIFY COLUMN password VARCHAR(255) NOT NULL');
     await pool.query(
       "ALTER TABLE users MODIFY COLUMN role ENUM('student', 'teacher', 'admin') NOT NULL DEFAULT 'student'"
@@ -41,6 +43,7 @@ async function ensureSchema(hashPassword) {
       await pool.query(
         "ALTER TABLE cards ADD COLUMN operation_type ENUM('ADD', 'SUB', 'MUL', 'DIV') NULL AFTER quantity"
       );
+      // Isi operation_type kartu CHANGE lama berdasarkan simbol rumus soal agar evaluasi operasi tetap akurat.
       await pool.query(
         `UPDATE cards c
          JOIN questions q ON q.id = c.question_id
@@ -48,6 +51,7 @@ async function ensureSchema(hashPassword) {
          WHERE c.card_role = 'CHANGE' AND c.operation_type IS NULL`
       );
     } else if (!String(opCol[0].Type || '').includes('MUL')) {
+      // Perluas enum database lama (ADD, SUB) agar mendukung perkalian dan pembagian.
       await pool.query(
         "ALTER TABLE cards MODIFY COLUMN operation_type ENUM('ADD', 'SUB', 'MUL', 'DIV') NULL"
       );
@@ -87,6 +91,7 @@ async function ensureSchema(hashPassword) {
       )
     `);
 
+    // Seed akun demo guru1 dan Kelas 1A hanya di lingkungan dev agar database produksi tetap bersih.
     if (process.env.NODE_ENV !== 'production') {
       const [guruRows] = await pool.query("SELECT id FROM users WHERE username = 'guru1'");
       let guruId;
@@ -111,6 +116,7 @@ async function ensureSchema(hashPassword) {
       }
     }
 
+    // Upgrade otomatis password plaintext peninggalan dump SQL lama ke hash scrypt.
     const [plainUsers] = await pool.query(
       "SELECT id, password FROM users WHERE password NOT LIKE 'scrypt$%'"
     );
@@ -125,6 +131,7 @@ async function ensureSchema(hashPassword) {
   }
 }
 
+// Hapus berurutan dari tabel anak ke induk di dalam transaksi pemanggil karena tabel tidak memakai ON DELETE CASCADE.
 async function deleteLevelsByIds(conn, levelIds) {
   if (!Array.isArray(levelIds) || levelIds.length === 0) return;
   await conn.query('DELETE FROM attempt_logs WHERE level_id IN (?)', [levelIds]);
