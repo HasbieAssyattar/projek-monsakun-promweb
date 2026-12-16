@@ -119,7 +119,7 @@ export function MonsakunLogo({
         style={{ width: iconPx, height: iconPx }}
       />
       <div className="mk-brand-text">
-        <span className="mk-brand-title">MONSAKUN</span>
+        <span className="mk-brand-title">MONIMATH</span>
         {subtitle && <div className="mk-brand-sub">{subtitle}</div>}
       </div>
     </div>
@@ -314,7 +314,7 @@ export function BadgeMedal({ type, unlocked }) {
 }
 
 // Modal panduan 3 langkah bermain MONSAKUN (dipanggil dari Beranda Siswa dan GameWorkspace)
-export function TutorialModal({ open, onClose }) {
+export function TutorialModal({ open, onClose, onStartTour = null }) {
   if (!open) return null;
   return (
     <div className="mk-modal-backdrop" onClick={(e) => e.target === e.currentTarget && onClose()}>
@@ -323,7 +323,7 @@ export function TutorialModal({ open, onClose }) {
           <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
             <MoniMascot name="moni_02_guiding" style={{ width: 92, height: 92 }} />
             <div>
-              <h2 id="mk-tut-title" className="mk-tut-title">Cara Bermain MONSAKUN</h2>
+              <h2 id="mk-tut-title" className="mk-tut-title">Cara Bermain MONIMATH</h2>
               <p className="mk-tut-sub">Susun cerita matematika dalam 3 langkah mudah!</p>
             </div>
           </div>
@@ -355,9 +355,27 @@ export function TutorialModal({ open, onClose }) {
               </div>
             </div>
           </div>
-          <button type="button" className="btn-gold-3d" style={{ width: '100%' }} onClick={onClose}>
-            Mengerti, Ayo Main!
-          </button>
+          {onStartTour ? (
+            <div className="mk-tut-actions">
+              <button
+                type="button"
+                className="btn-soft"
+                onClick={() => {
+                  onClose();
+                  onStartTour();
+                }}
+              >
+                Ulangi Tur Interaktif
+              </button>
+              <button type="button" className="btn-gold-3d" onClick={onClose}>
+                Mengerti, Ayo Main!
+              </button>
+            </div>
+          ) : (
+            <button type="button" className="btn-gold-3d" style={{ width: '100%' }} onClick={onClose}>
+              Mengerti, Ayo Main!
+            </button>
+          )}
         </div>
       </div>
     </div>

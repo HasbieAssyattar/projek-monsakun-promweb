@@ -1,6 +1,7 @@
 // Beranda Siswa: peta level utama, level kelas, gabung kode kelas, lencana, dan tab peringkat
 import { useState } from 'react';
 import LeaderboardView from './LeaderboardView';
+import SpotlightTour from './SpotlightTour';
 import { playSfx } from '../utils/audio';
 import {
   SvgArt,
@@ -14,6 +15,30 @@ import {
   ToastRegion,
 } from './MonsakunAssets';
 
+const HOME_TOUR_STEPS = [
+  {
+    target: '[data-tour="join-class"]',
+    fallbackTarget: '.hero-quest-banner',
+    title: 'Gabung Kelas Guru',
+    body: 'Punya kode 6 digit dari guru? Ketik di sini untuk masuk kelas dan membuka soal khusus kelasmu.',
+    mascot: 'moni_01_welcome',
+  },
+  {
+    target: '[data-tour="nav-leaderboard"]',
+    fallbackTarget: '[data-tour="nav-leaderboard-mobile"]',
+    title: 'Cek Papan Peringkat',
+    body: 'Setiap soal tuntas memberi 60–100 poin. Lihat posisimu dan teman sekelas di menu Peringkat!',
+    mascot: 'moni_07_cheerful',
+  },
+  {
+    target: '[data-tour="first-level"]',
+    title: 'Mulai dari Level 1',
+    body: 'Level terbuka berurutan dari Level 1. Yuk buka Level 1 sekarang untuk melihat cara menyusun kartu!',
+    mascot: 'moni_02_guiding',
+    nextLabel: 'Mulai Level 1 →',
+  },
+];
+
 export default function StudentLevelsView({
   apiUrl,
   user,
@@ -24,6 +49,10 @@ export default function StudentLevelsView({
   onRefreshLevels,
   onOpenStaffPanel,
   onLogout,
+  tourPhase = 'idle',
+  onCompleteTour,
+  onAdvanceTourToGame,
+  onRestartTour,
 }) {
   // Navigasi aktif antara 'home' (peta level) dan 'leaderboard' (papan peringkat)
   const [activeNav, setActiveNav] = useState('home');
@@ -134,7 +163,7 @@ export default function StudentLevelsView({
   const bannerRemain = Math.max(0, bannerTotal - bannerDone);
 
   const primaryClassLabel =
-    studentClasses[0]?.name || (isStaff ? 'Mode Pratinjau' : 'Siswa MONSAKUN');
+    studentClasses[0]?.name || (isStaff ? 'Mode Pratinjau' : 'Siswa MONIMATH');
 
   return (
     <div className="student-shell">
@@ -167,6 +196,7 @@ export default function StudentLevelsView({
           </button>
           <button
             type="button"
+            data-tour="nav-leaderboard"
             className={`student-nav-btn ${activeNav === 'leaderboard' ? 'active' : ''}`}
             onClick={() => {
               playSfx('switch');
@@ -279,7 +309,7 @@ export default function StudentLevelsView({
 
         {/* Bar gabung kelas lewat kode 6 digit khusus role student */}
         {user?.role === 'student' && (
-          <section className="join-class-bar" aria-label="Gabung Kelas">
+          <section className="join-class-bar" data-tour="join-class" aria-label="Gabung Kelas">
             <form className="join-class-form-inline" onSubmit={handleJoinClass}>
               <span className="join-class-title">Gabung Kelas</span>
               <input
@@ -340,6 +370,7 @@ export default function StudentLevelsView({
                 return (
                   <article
                     key={lvl.id}
+                    data-tour={idx === 0 ? 'first-level' : undefined}
                     className={`adventure-card lvl-${themeIdx} ${isLocked ? 'is-locked' : ''}`}
                     role="button"
                     tabIndex={0}
@@ -513,6 +544,7 @@ export default function StudentLevelsView({
         </button>
         <button
           type="button"
+          data-tour="nav-leaderboard-mobile"
           className={`mob-nav-item ${activeNav === 'leaderboard' ? 'active' : ''}`}
           onClick={() => setActiveNav('leaderboard')}
         >
@@ -535,7 +567,33 @@ export default function StudentLevelsView({
         </button>
       </nav>
 
-      <TutorialModal open={tutorialOpen} onClose={() => setTutorialOpen(false)} />
+      <SpotlightTour
+        key="home-tour"
+        open={tourPhase === 'home' && activeNav === 'home' && levels.length > 0}
+        steps={HOME_TOUR_STEPS}
+        stepOffset={0}
+        totalSteps={7}
+        onSkip={onCompleteTour}
+        onComplete={async () => {
+          const firstLvl = mainLevels[0] || levels[0];
+          const res = onAdvanceTourToGame ? await onAdvanceTourToGame(firstLvl?.id) : null;
+          if (res && !res.ok && !res.silent && res.message) {
+            pushToast(res.message, 'coral');
+          }
+        }}
+      />
+      <TutorialModal
+        open={tutorialOpen}
+        onClose={() => setTutorialOpen(false)}
+        onStartTour={
+          onRestartTour
+            ? () => {
+                setActiveNav('home');
+                onRestartTour();
+              }
+            : null
+        }
+      />
       <ToastRegion toasts={toasts} />
     </div>
   );

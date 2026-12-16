@@ -1,7 +1,36 @@
 // Arena bermain MONSAKUN: papan persamaan target, 3 slot Triplet, rak kartu drag/klik/bebas, dan selebrasi
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { MoniMascot, UIIcons, TutorialModal, AudioControls } from './MonsakunAssets';
+import SpotlightTour from './SpotlightTour';
 import { playSfx } from '../utils/audio';
+
+const GAME_TOUR_STEPS = [
+  {
+    target: '[data-tour="target-board"]',
+    title: 'Perhatikan Rumus Target',
+    body: 'Lihat angka pertama, tanda operasi (+, −, ×, ÷), dan angka kedua di papan ini sebelum menyusun cerita.',
+    mascot: 'moni_02_guiding',
+  },
+  {
+    target: '[data-tour="slots-section"]',
+    title: 'Susun ke 3 Slot Cerita',
+    body: 'Pasang kalimat berurutan: 1. Keadaan Awal, 2. Kejadian / Perubahan, dan 3. Pertanyaan.',
+    mascot: 'moni_07_cheerful',
+  },
+  {
+    target: '[data-tour="deck-section"]',
+    title: 'Pilih atau Geser Kartu',
+    body: 'Klik kartu untuk langsung memasang ke slot kosong, atau geser bebas ke mana saja untuk berpikir.',
+    mascot: 'moni_10_curious',
+  },
+  {
+    target: '[data-tour="check-btn"]',
+    title: 'Periksa & Baca Petunjuk MONI',
+    body: 'Setelah 3 slot terisi, klik Periksa Susunan. Jika belum tepat, MONI akan membantumu menemukan bagian yang perlu dicek!',
+    mascot: 'moni_09_proud',
+    nextLabel: 'Selesai, Ayo Main!',
+  },
+];
 
 // Konstanta jarak pemicu drag (px) dan durasi animasi terbang/balik kartu (ms)
 const DRAG_THRESHOLD_PX = 6;
@@ -60,6 +89,9 @@ export default function GameWorkspace({
   onBackToLevels,
   onOpenStaffPanel,
   onQuestionCompleted,
+  tourPhase = 'idle',
+  onCompleteTour,
+  onRestartTour,
 }) {
   // Daftar soal di level ini; otomatis mulai dari soal pertama yang belum tuntas
   const [levelQuestions, setLevelQuestions] = useState(initialQuestions);
@@ -689,7 +721,7 @@ export default function GameWorkspace({
       {/* Area bermain utama (papan target, 3 slot, umpan balik, rak kartu, dan tombol aksi) */}
       <main className="game-body view-animate">
         {/* Papan target persamaan dan maskot MONI (samping kanan di mobile dan desktop) */}
-        <section className="target-board">
+        <section className="target-board" data-tour="target-board">
           <div className="target-head">
             <div className="target-kicker num">
               Soal {currentQuestion?.question_number ?? 1} dari {levelQuestions.length || 1} ·{' '}
@@ -724,7 +756,7 @@ export default function GameWorkspace({
         </section>
 
         {/* Tiga slot susunan Triplet: Keadaan Awal, Kejadian, Pertanyaan */}
-        <section className="slots-section" aria-label="Tiga slot cerita matematika">
+        <section className="slots-section" data-tour="slots-section" aria-label="Tiga slot cerita matematika">
           <div className={`slots-container ${slotsFullPulse ? 'slots-full-pulse' : ''}`}>
             {slotConfigs.map((cfg, index) => {
               const slotCard = slots[index];
@@ -837,6 +869,7 @@ export default function GameWorkspace({
 
         {/* Rak kartu kalimat yang belum terpasang maupun belum digeser bebas */}
         <section
+          data-tour="deck-section"
           className={`deck-section ${
             isDraggingActive &&
             dragVisual?.sourceType === 'slot' &&
@@ -923,6 +956,7 @@ export default function GameWorkspace({
           <div className="game-action-right">
             <button
               type="button"
+              data-tour="check-btn"
               className="btn-gold-3d"
               onClick={handleCheckAnswer}
               disabled={checking}
@@ -1039,7 +1073,20 @@ export default function GameWorkspace({
         </div>
       )}
 
-      <TutorialModal open={tutorialOpen} onClose={() => setTutorialOpen(false)} />
+      <SpotlightTour
+        key="game-tour"
+        open={tourPhase === 'game'}
+        steps={GAME_TOUR_STEPS}
+        stepOffset={3}
+        totalSteps={7}
+        onSkip={onCompleteTour}
+        onComplete={onCompleteTour}
+      />
+      <TutorialModal
+        open={tutorialOpen}
+        onClose={() => setTutorialOpen(false)}
+        onStartTour={onRestartTour || null}
+      />
 
       {/* Modal selebrasi saat level berhasil dituntaskan */}
       {celebrationOpen && (

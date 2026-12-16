@@ -1,4 +1,5 @@
 const mysql = require('mysql2/promise');
+const LEVEL_3_DATA = require('./seeds/level3');
 
 // Prioritaskan MYSQL_URL untuk lingkungan cloud (Railway); fallback ke variabel DB_* terpisah untuk MySQL lokal.
 const pool = process.env.MYSQL_URL
@@ -27,6 +28,14 @@ async function ensureSchema(hashPassword) {
       await pool.query(
         'ALTER TABLE users ADD COLUMN created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP'
       );
+    }
+    const [uTutCol] = await pool.query("SHOW COLUMNS FROM users LIKE 'tutorial_seen'");
+    if (uTutCol.length === 0) {
+      await pool.query(
+        'ALTER TABLE users ADD COLUMN tutorial_seen TINYINT(1) NOT NULL DEFAULT 0'
+      );
+      // Tandai akun yang sudah ada sebelum migrasi agar tur interaktif hanya otomatis muncul pada akun baru.
+      await pool.query('UPDATE users SET tutorial_seen = 1');
     }
     const [cbCol] = await pool.query("SHOW COLUMNS FROM levels LIKE 'created_by'");
     if (cbCol.length === 0) {
@@ -125,6 +134,53 @@ async function ensureSchema(hashPassword) {
         hashPassword(u.password),
         u.id,
       ]);
+    }
+
+    // Seed Level 3 (Cerita Perkalian Dasar) sekali secara idempoten agar tersedia di lokal maupun produksi.
+    const [lvl3Rows] = await pool.query(
+      'SELECT id FROM levels WHERE class_id IS NULL AND level_number = 3 LIMIT 1'
+    );
+    if (lvl3Rows.length === 0) {
+      const conn = await pool.getConnection();
+      try {
+        await conn.beginTransaction();
+        const [lvlRes] = await conn.query(
+          'INSERT INTO levels (level_number, title, instruction, target_equation, created_by, class_id) VALUES (?, ?, ?, ?, NULL, NULL)',
+          [
+            LEVEL_3_DATA.level_number,
+            LEVEL_3_DATA.title,
+            LEVEL_3_DATA.instruction,
+            LEVEL_3_DATA.target_equation,
+          ]
+        );
+        const levelId = lvlRes.insertId;
+        for (const q of LEVEL_3_DATA.questions) {
+          const [qRes] = await conn.query(
+            'INSERT INTO questions (level_id, question_number, instruction, target_equation) VALUES (?, ?, ?, ?)',
+            [levelId, q.question_number, LEVEL_3_DATA.instruction, q.target_equation]
+          );
+          for (const c of q.cards) {
+            await conn.query(
+              'INSERT INTO cards (level_id, question_id, sentence_text, card_role, object_name, quantity, operation_type) VALUES (?, ?, ?, ?, ?, ?, ?)',
+              [
+                levelId,
+                qRes.insertId,
+                c.sentence_text,
+                c.card_role,
+                c.object_name,
+                c.quantity,
+                c.operation_type,
+              ]
+            );
+          }
+        }
+        await conn.commit();
+      } catch (seedErr) {
+        await conn.rollback();
+        throw seedErr;
+      } finally {
+        conn.release();
+      }
     }
   } catch (err) {
     console.warn('Lewati inisialisasi skema otomatis (MySQL belum aktif):', err.code || err.message);

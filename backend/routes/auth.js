@@ -1,8 +1,13 @@
 const express = require('express');
 const { pool } = require('../db');
-const { signToken, hashPassword, verifyPassword } = require('../auth');
+const { signToken, hashPassword, verifyPassword, requireAuth } = require('../auth');
 
 const router = express.Router();
+
+// Hanya akun siswa yang belum menyelesaikan atau melewati tur yang memicu spotlight otomatis.
+function shouldAutoStartTutorial(user) {
+  return Boolean(user && user.role === 'student' && !user.tutorialSeen);
+}
 
 // shortcut: in-memory per-IP rate limit, move to Redis if running multiple Node instances
 const AUTH_WINDOW_MS = 60 * 1000;
@@ -36,7 +41,7 @@ router.post('/login', authRateLimit, async (req, res, next) => {
   const { username, password } = req.body;
   try {
     const [rows] = await pool.query(
-      'SELECT id, username, password, role FROM users WHERE username = ?',
+      'SELECT id, username, password, role, tutorial_seen FROM users WHERE username = ?',
       [String(username || '').trim()]
     );
 
@@ -57,7 +62,12 @@ router.post('/login', authRateLimit, async (req, res, next) => {
       ]);
     }
 
-    const user = { id: found.id, username: found.username, role: found.role };
+    const user = {
+      id: found.id,
+      username: found.username,
+      role: found.role,
+      tutorialSeen: Boolean(found.tutorial_seen),
+    };
     const token = signToken(user);
     res.json({ token, user });
   } catch (err) {
@@ -130,7 +140,12 @@ router.post('/register', authRateLimit, async (req, res, next) => {
       "INSERT INTO users (username, password, role) VALUES (?, ?, 'student')",
       [cleanUsername, hashPassword(cleanPassword)]
     );
-    const user = { id: result.insertId, username: cleanUsername, role: 'student' };
+    const user = {
+      id: result.insertId,
+      username: cleanUsername,
+      role: 'student',
+      tutorialSeen: false,
+    };
     const token = signToken(user);
     res.status(201).json({ token, user });
   } catch (err) {
@@ -142,6 +157,16 @@ router.post('/register', authRateLimit, async (req, res, next) => {
   }
 });
 
+router.post('/tutorial-seen', requireAuth, async (req, res, next) => {
+  try {
+    await pool.query('UPDATE users SET tutorial_seen = 1 WHERE id = ?', [req.actor.id]);
+    res.json({ tutorialSeen: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
 router.verifyTurnstileToken = verifyTurnstileToken;
+router.shouldAutoStartTutorial = shouldAutoStartTutorial;
 
 module.exports = router;

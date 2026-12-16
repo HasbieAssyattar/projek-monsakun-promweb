@@ -301,7 +301,7 @@ export default function LoginView({ apiUrl, onAuthSuccess, externalError = '' })
                 ? 'Memproses...'
                 : isRegister
                 ? 'Daftar & Mulai Belajar'
-                : 'Masuk ke MONSAKUN'}
+                : 'Masuk ke MONIMATH'}
             </button>
           </form>
 
@@ -336,7 +336,7 @@ export default function LoginView({ apiUrl, onAuthSuccess, externalError = '' })
           )}
 
           <p className="auth-switch-foot">
-            {isRegister ? 'Sudah punya akun?' : 'Siswa baru di MONSAKUN?'}
+            {isRegister ? 'Sudah punya akun?' : 'Siswa baru di MONIMATH?'}
             <button
               type="button"
               className="link-btn"

@@ -46,6 +46,11 @@ export default function App() {
   const [studentClasses, setStudentClasses] = useState([]);
   // Simpan level dan daftar soal aktif saat masuk ke layar permainan
   const [activeGame, setActiveGame] = useState(null);
+  // Fase tur interaktif siswa baru ('idle' | 'home' | 'game')
+  const [tourPhase, setTourPhase] = useState(() => {
+    const saved = readSavedUser();
+    return saved?.role === 'student' && saved?.tutorialSeen === false ? 'home' : 'idle';
+  });
 
   // Bangun header Authorization Bearer untuk setiap request API terproteksi
   const authHeaders = useCallback(
@@ -66,6 +71,7 @@ export default function App() {
     setToken('');
     setUser(null);
     setActiveGame(null);
+    setTourPhase('idle');
     setSessionError(message);
     setView('login');
   }, []);
@@ -135,40 +141,84 @@ export default function App() {
     localStorage.setItem('monsakun_user', JSON.stringify(nextUser));
 
     if (isStaffRole(nextUser.role)) {
+      setTourPhase('idle');
       setView('admin');
     } else {
       await fetchLevels(nextUser.role, nextToken);
+      setTourPhase(nextUser.tutorialSeen === false ? 'home' : 'idle');
       setView('levels');
     }
   };
 
-  // Ambil detail soal level sebelum membuka GameWorkspace dan kembalikan status error untuk toast
-  const handleStartLevel = async (levelId) => {
-    try {
-      const res = await fetch(`${API_URL}/levels/${levelId}`, {
-        headers: authHeaders(),
-      });
-      if (res.status === 401) {
-        clearSession('Sesi berakhir. Silakan login kembali.');
-        return { ok: false, silent: true };
+  // Tandai tur sudah dilihat secara lokal dan sinkronkan ke DB agar tidak muncul ulang saat login lagi
+  const completeTour = useCallback(() => {
+    setTourPhase('idle');
+    setUser((prev) => {
+      if (!prev) return prev;
+      const next = { ...prev, tutorialSeen: true };
+      try {
+        localStorage.setItem('monsakun_user', JSON.stringify(next));
+      } catch {
+        // Ignore storage error
       }
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
+      return next;
+    });
+    if (token) {
+      fetch(`${API_URL}/tutorial-seen`, {
+        method: 'POST',
+        headers: authHeaders(),
+      }).catch(() => {});
+    }
+  }, [token, authHeaders]);
+
+  // Ambil detail soal level sebelum membuka GameWorkspace dan kembalikan status error untuk toast
+  const handleStartLevel = useCallback(
+    async (levelId) => {
+      try {
+        const res = await fetch(`${API_URL}/levels/${levelId}`, {
+          headers: authHeaders(),
+        });
+        if (res.status === 401) {
+          clearSession('Sesi berakhir. Silakan login kembali.');
+          return { ok: false, silent: true };
+        }
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          return {
+            ok: false,
+            message: data.message || data.error || 'Gagal memuat soal level. Coba lagi.',
+          };
+        }
+        setActiveGame({ level: data.level, questions: data.questions ?? [] });
+        setView('game');
+        return { ok: true };
+      } catch {
         return {
           ok: false,
-          message: data.message || data.error || 'Gagal memuat soal level. Coba lagi.',
+          message: 'Gagal terhubung ke server API. Periksa koneksi lalu coba lagi.',
         };
       }
-      setActiveGame({ level: data.level, questions: data.questions ?? [] });
-      setView('game');
-      return { ok: true };
-    } catch {
-      return {
-        ok: false,
-        message: 'Gagal terhubung ke server API. Periksa koneksi lalu coba lagi.',
-      };
-    }
-  };
+    },
+    [authHeaders, clearSession]
+  );
+
+  // Transisikan tur dari Beranda Siswa langsung ke Ruang Bermain Level 1
+  const handleAdvanceTourToGame = useCallback(
+    async (levelId) => {
+      if (!levelId) {
+        completeTour();
+        return { ok: false };
+      }
+      const res = await handleStartLevel(levelId);
+      if (res.ok) {
+        setTourPhase('game');
+      } else {
+        completeTour();
+      }
+      return res;
+    },
+    [completeTour, handleStartLevel]
+  );
 
   // Render halaman sesuai view aktif: login, panel staff, arena main, atau beranda level siswa
   if (view === 'login' || !user) {
@@ -210,6 +260,9 @@ export default function App() {
         onBackToLevels={() => setView('levels')}
         onOpenStaffPanel={() => setView('admin')}
         onQuestionCompleted={() => fetchLevels()}
+        tourPhase={tourPhase}
+        onCompleteTour={completeTour}
+        onRestartTour={() => setTourPhase('game')}
       />
     );
   }
@@ -225,6 +278,10 @@ export default function App() {
       onRefreshLevels={() => fetchLevels()}
       onOpenStaffPanel={() => setView('admin')}
       onLogout={() => clearSession()}
+      tourPhase={tourPhase}
+      onCompleteTour={completeTour}
+      onAdvanceTourToGame={handleAdvanceTourToGame}
+      onRestartTour={() => setTourPhase('home')}
     />
   );
 }

@@ -4,7 +4,8 @@ const { signToken, verifyToken, hashPassword, verifyPassword } = require('./auth
 const { parseEquation, evaluateStorySlots, annotateLevelLocks } = require('./routes/levels');
 const { validateAndNormalizeCards, escapeCsvCell } = require('./routes/admin');
 const { rankLeaderboardEntries, calcQuestionPoints } = require('./routes/leaderboard');
-const { verifyTurnstileToken } = require('./routes/auth');
+const { verifyTurnstileToken, shouldAutoStartTutorial } = require('./routes/auth');
+const LEVEL_3_DATA = require('./seeds/level3');
 
 test('JWT signToken and verifyToken accept valid token and reject tampering', () => {
   const token = signToken({ id: 7, username: 'guru1', role: 'teacher' });
@@ -136,4 +137,25 @@ test('calcQuestionPoints awards 100 on 1st try and floors at 60', () => {
   assert.equal(calcQuestionPoints(2), 90);
   assert.equal(calcQuestionPoints(5), 60);
   assert.equal(calcQuestionPoints(12), 60);
+});
+
+test('LEVEL_3_DATA has 10 valid multiplication questions with solvable Triplets', () => {
+  assert.equal(LEVEL_3_DATA.questions.length, 10);
+  for (const q of LEVEL_3_DATA.questions) {
+    const validated = validateAndNormalizeCards(q.cards);
+    assert.equal(validated.error, undefined, `Q${q.question_number}: ${validated.error}`);
+    const evalRes = evaluateStorySlots(
+      [validated.cards[0], validated.cards[1], validated.cards[2]],
+      q.target_equation
+    );
+    assert.equal(evalRes.isCorrect, true, `Q${q.question_number}: ${evalRes.feedback}`);
+  }
+});
+
+test('shouldAutoStartTutorial only triggers for unseen students', () => {
+  assert.equal(shouldAutoStartTutorial({ role: 'student', tutorialSeen: false }), true);
+  assert.equal(shouldAutoStartTutorial({ role: 'student', tutorialSeen: true }), false);
+  assert.equal(shouldAutoStartTutorial({ role: 'teacher', tutorialSeen: false }), false);
+  assert.equal(shouldAutoStartTutorial({ role: 'admin', tutorialSeen: false }), false);
+  assert.equal(shouldAutoStartTutorial(null), false);
 });

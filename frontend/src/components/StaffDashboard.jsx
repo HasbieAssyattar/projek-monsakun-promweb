@@ -152,12 +152,12 @@ export default function StaffDashboard({
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = 'nilai-monsakun.csv';
+      a.download = 'nilai-monimath.csv';
       document.body.appendChild(a);
       a.click();
       a.remove();
       URL.revokeObjectURL(url);
-      pushToast('Rekap nilai CSV berhasil diunduh (nilai-monsakun.csv)');
+      pushToast('Rekap nilai CSV berhasil diunduh (nilai-monimath.csv)');
     } catch (err) {
       setError(err.message || 'Gagal mengunduh CSV.');
       pushToast(err.message || 'Gagal mengunduh CSV.', 'coral');
@@ -197,7 +197,7 @@ export default function StaffDashboard({
   const handleDeleteUser = (u) => {
     setConfirmDialog({
       title: `Hapus Akun "${u.username}"?`,
-      message: `Akun dengan role "${u.role}" ini akan dihapus permanen dari sistem MONSAKUN.`,
+      message: `Akun dengan role "${u.role}" ini akan dihapus permanen dari sistem MONIMATH.`,
       confirmLabel: 'Hapus Akun',
       onConfirm: async () => {
         try {

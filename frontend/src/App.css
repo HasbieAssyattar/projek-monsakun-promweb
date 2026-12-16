@@ -4494,6 +4494,122 @@
   }
 }
 
+/* Guided Spotlight Tour Overlay */
+.tour-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+}
+
+.tour-backdrop-fallback {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.62);
+}
+
+.tour-highlight {
+  position: fixed;
+  border-radius: 18px;
+  border: 3px solid #FACC15;
+  box-shadow: 0 0 0 9999px rgba(15, 23, 42, 0.62), 0 0 0 6px rgba(250, 204, 21, 0.25);
+  pointer-events: none;
+  transition: top 220ms var(--ease-out), left 220ms var(--ease-out), width 220ms var(--ease-out), height 220ms var(--ease-out);
+}
+
+.tour-card {
+  position: fixed;
+  background: #FFFFFF;
+  border-radius: 22px;
+  padding: 20px 22px;
+  border: 2px solid #DBEAFE;
+  box-shadow: 0 20px 48px rgba(15, 23, 42, 0.28);
+  z-index: 1210;
+  animation: tourCardIn 180ms var(--ease-out);
+}
+
+@keyframes tourCardIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.tour-card-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.tour-step-pill {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 800;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: #EFF6FF;
+  color: #1D4ED8;
+  margin-bottom: 4px;
+}
+
+.tour-card-title {
+  font-family: var(--font-display);
+  font-size: 17px;
+  font-weight: 800;
+  color: var(--text-primary);
+  line-height: 1.25;
+}
+
+.tour-card-body {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  line-height: 1.5;
+  margin-bottom: 16px;
+}
+
+.tour-card-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.tour-nav-btns {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.tour-skip-btn {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--text-secondary);
+  padding: 6px 10px;
+  border-radius: 10px;
+}
+
+.tour-skip-btn:hover {
+  background: #F1F5F9;
+  color: var(--text-primary);
+}
+
+.mk-tut-actions {
+  display: grid;
+  grid-template-columns: 1fr 1.2fr;
+  gap: 10px;
+}
+
+@media (max-width: 540px) {
+  .mk-tut-actions {
+    grid-template-columns: 1fr;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

@@ -456,7 +456,7 @@ router.get('/export-csv', requireAuth, requireRole('teacher', 'admin'), async (r
 
     // Sertakan UTF-8 BOM (\uFEFF) agar Excel di Windows membaca karakter khusus Indonesia dan tanda hubung dengan benar.
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-    res.setHeader('Content-Disposition', 'attachment; filename="nilai-monsakun.csv"');
+    res.setHeader('Content-Disposition', 'attachment; filename="nilai-monimath.csv"');
     res.send(`\uFEFF${lines.join('\r\n')}`);
   } catch (err) {
     next(err);
